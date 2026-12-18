@@ -1,5 +1,20 @@
 # Local development dependencies only. Credentials here are for a throwaway
 # local database bound to 127.0.0.1 and must never be reused elsewhere.
+
+x-backend-env: &backend-env
+  APP_ENV: local
+  DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_local_only@postgres:5432/onboarding
+  TEST_DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_local_only@postgres:5432/onboarding_test
+  AUTH_ISSUER: http://dev-issuer:8001
+  AUTH_AUDIENCE: onboarding-api
+  AUTH_JWKS_URL: http://dev-issuer:8001/.well-known/jwks.json
+  # Mock IAM fault injection, e.g. '{"get_realm": "unavailable"}' (see app/iam/mock.py).
+  IAM_MOCK_FAULTS: ${IAM_MOCK_FAULTS:-{}}
+
+x-backend-build: &backend-build
+  context: .
+  dockerfile: deploy/docker/backend.Dockerfile
+
 services:
   postgres:
     image: postgres:17
@@ -19,18 +34,11 @@ services:
       retries: 15
 
   # Runs the API with source mounted for live reload. Tests:
-  #   docker compose run --rm backend python -m pytest
+  #   docker compose run --rm --no-deps backend python -m pytest
   backend:
-    build:
-      context: .
-      dockerfile: deploy/docker/backend.Dockerfile
+    build: *backend-build
     environment:
-      APP_ENV: local
-      DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_local_only@postgres:5432/onboarding
-      TEST_DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_local_only@postgres:5432/onboarding_test
-      AUTH_ISSUER: http://dev-issuer:8001
-      AUTH_AUDIENCE: onboarding-api
-      AUTH_JWKS_URL: http://dev-issuer:8001/.well-known/jwks.json
+      <<: *backend-env
       # File events from Windows bind mounts don't reach the container; poll for --reload.
       WATCHFILES_FORCE_POLLING: "true"
     volumes:
@@ -45,12 +53,27 @@ services:
     command: >
       sh -c "alembic upgrade head &&
              uvicorn --factory app.main:create_app --host 0.0.0.0 --port 8000 --reload"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Pipeline worker. Starts after the API has applied migrations. No live reload:
+  # restart it after code changes (docker compose restart worker).
+  worker:
+    build: *backend-build
+    environment: *backend-env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      backend:
+        condition: service_healthy
+    command: python -m app.orchestration.worker
 
   # LOCAL ONLY: mints unauthenticated test tokens in place of PingAM. Never deploy.
   dev-issuer:
-    build:
-      context: .
-      dockerfile: deploy/docker/backend.Dockerfile
+    build: *backend-build
     environment:
       APP_ENV: local
       DEV_ISSUER_ISSUER: http://dev-issuer:8001

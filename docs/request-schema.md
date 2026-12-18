@@ -53,11 +53,12 @@ Scope catalogue:
 
 | Scope | Notes |
 |---|---|
-| `openid` | Required for any `authorization_code` request. |
+| `openid` | Required for any `authorization_code` request. `openid`, `profile`, `email`, `phone`, `address`, and `offline_access` are user scopes and are not allowed for `service` apps. |
 | `profile`, `email` | Standard claims. |
 | `phone`, `address` | Allowed for `customer` realm only. |
 | `offline_access` | Requires the `refresh_token` grant. |
 | `groups` | Workforce only; adds `iam-security` approval. |
+| `internal_api` | Workforce `service` apps only (machine-to-machine). Added in Phase 3: without it, no `service` app could pass the catalogue. |
 
 Approved redirect domains (configuration, not code): `example.com`, `example.org` and their subdomains. Loopback (`localhost`, `127.0.0.1`, `[::1]`) is allowed only outside `prod`, and for `native` loopback redirects.
 

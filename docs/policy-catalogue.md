@@ -1,6 +1,6 @@
 # Policy Catalogue (Phase 0 proposal)
 
-Status: **proposed — pending review**. Version: `policy-v0.1`.
+Status: **implemented in Phase 3** (`backend/app/policy/`, `backend/app/iam/validation_service.py`). Version: `policy-v0.1`. The code is the source of truth, and each rule has positive and negative unit tests.
 
 Every rule is deterministic, has a stable ID, and is implemented as a pure function. Each rule is tested on its own and does not depend on a model. Every workflow records the policy version used to evaluate it.
 
@@ -40,7 +40,7 @@ Schema violations (wrong types, unknown enum values such as `implicit`) are reje
 | ID | Rule | Severity |
 |---|---|---|
 | SCOPE-001 | Every scope is in the scope catalogue. | block |
-| SCOPE-002 | `phone`/`address` only in `customer` realm; `groups` only in `workforce` realm. | block |
+| SCOPE-002 | Scope not allowed for the request's population or app type: `phone`/`address` are for customer apps only; `groups` and `internal_api` are for workforce apps only; `internal_api` is for `service` apps only; user scopes are never allowed for `service` apps. | block |
 | SCOPE-003 | `groups` scope requested. | review (adds `iam-security`) |
 
 ## Redirect URIs
@@ -56,6 +56,8 @@ These apply to both `redirect_uris` and `post_logout_redirect_uris`. **The syste
 | URI-005 | Private-use schemes are allowed only for `native` apps and must be reverse-domain names under an approved domain (e.g. `com.example.app:/callback`). | block |
 | URI-006 | No duplicates after normalisation; at most 10 URIs; each ≤ 2048 characters. | block |
 | URI-007 | A query string is present. | review |
+
+URIs with no host and no valid private-use form (e.g. `javascript:`, `data:`) fail URI-001. URI-003 applies to non-loopback hosts in `prod` only; lower environments may use any host.
 
 ## Realm, tree, and client registration (IAM adapter checks)
 
@@ -79,7 +81,7 @@ These rules compute the **required** approvers. AI routing proposals are advisor
 | APR-001 | Every request. | `iam-engineering` |
 | APR-002 | `environment = prod`. | `iam-security` |
 | APR-003 | `data_classification = restricted`, or SCOPE-003 triggered. | `iam-security` |
-| APR-004 | `realm = customer`. | `customer-identity` |
+| APR-004 | `user_population = customer`. REALM-003 guarantees this matches the realm. | `customer-identity` |
 
 The approver set is the union of the triggered rules, with no duplicate teams.
 

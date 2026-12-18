@@ -143,3 +143,14 @@ class AuditEventView(BaseModel):
     correlation_id: str | None
     prev_hash: str
     hash: str
+
+
+class StepResultView(BaseModel):
+    id: uuid.UUID
+    revision: int
+    step: str
+    status: str
+    output: dict[str, Any]
+    versions: dict[str, Any]
+    started_at: datetime
+    finished_at: datetime

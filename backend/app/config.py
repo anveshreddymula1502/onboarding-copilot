@@ -30,6 +30,24 @@ class Settings(BaseSettings):
     auth_leeway_seconds: Annotated[int, Field(ge=0, le=120)] = 30
     auth_jwks_cache_seconds: Annotated[int, Field(ge=30, le=86400)] = 600
 
+    iam_adapter: Literal["mock"] = "mock"  # a PingAM sandbox adapter only if authorized
+    allow_mock_iam: bool = False  # required to use the mock in staging (threat model T10)
+    iam_mock_faults: dict[str, str] = {}  # e.g. {"get_realm": "unavailable"}; JSON in env
+    iam_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
+    iam_max_retries: Annotated[int, Field(ge=0, le=5)] = 2
+
+    worker_poll_seconds: Annotated[float, Field(gt=0, le=60)] = 1.0
+    worker_lease_seconds: Annotated[int, Field(ge=10, le=3600)] = 120
+
+    @model_validator(mode="after")
+    def _validate_iam(self) -> "Settings":
+        if self.iam_adapter == "mock":
+            if self.app_env == "production":
+                raise ValueError("The mock IAM adapter is never allowed in production")
+            if self.app_env == "staging" and not self.allow_mock_iam:
+                raise ValueError("Set ALLOW_MOCK_IAM=true to use the mock IAM adapter in staging")
+        return self
+
     @model_validator(mode="after")
     def _validate_auth(self) -> "Settings":
         if not self.auth_algorithms or not set(self.auth_algorithms) <= ALLOWED_ALGORITHMS:
