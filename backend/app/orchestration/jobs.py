@@ -19,6 +19,7 @@ class JobStage(StrEnum):
     VALIDATION = "validation"
     ANALYSIS = "analysis"
     VERIFICATION = "verification"
+    FINAL_CHECK = "final_check"
 
 
 class JobStatus(StrEnum):

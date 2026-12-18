@@ -117,8 +117,16 @@ class OnboardingRequest(BaseModel):
     justification: Annotated[UntrustedText, Field(min_length=20, max_length=2000)]
 
 
+TICKET_PREFIX = "ONB-"
+
+
+def format_ticket(number: int) -> str:
+    return f"{TICKET_PREFIX}{number}"
+
+
 class WorkflowView(BaseModel):
     id: uuid.UUID
+    ticket: str  # e.g. "ONB-1007"
     state: State
     version: int
     requester_sub: str

@@ -2,6 +2,38 @@
 
 AI-assisted OIDC application onboarding with deterministic validation and human approval. **Prototype only; not approved for production.** Roadmap: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Design: [docs/](docs/README.md).
 
+## Quick start: the UI
+
+```sh
+docker compose up -d --wait postgres
+docker compose up -d backend worker frontend   # also starts dev-issuer
+```
+
+Open **http://localhost:5173**, click **Sign in**, and choose a test persona on the dev login page:
+
+| Persona | Role | Try |
+|---|---|---|
+| alice | requester | Submit a request (prod web app, `WorkforceMFA`) and watch it move through the pipeline |
+| rita | reviewer:iam-engineering | Approve or reject for IAM engineering; triage `NEEDS_REVIEW` |
+| sam | reviewer:iam-security | Approve or reject for IAM security (needed for prod) |
+| carla | reviewer:customer-identity | Customer-facing apps |
+| olivia | operator | Retry a step that failed with `ERROR` |
+| audrey | auditor | Read-only view of everything |
+
+Sign out and back in as another persona to switch roles. For example, if the token endpoint auth is `private_key_jwt`, the system abstains (there is no key-management guidance in the corpus), and rita can triage the request.
+
+### Demo data
+
+`backend/devtools/seed_demo.py` creates 12 distinct synthetic requests through the real API and worker. Together they cover approved, waiting for one or more teams, manual review, validation failed, rejected, cancelled, and a second revision. To start again from a clean local database:
+
+```sh
+docker compose exec -T postgres psql -U onboarding -d onboarding -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+docker compose restart backend && docker compose up -d --force-recreate --no-deps worker
+python backend/devtools/seed_demo.py     # host Python is fine: standard library only
+```
+
+This only touches the local `onboarding` database; tests use `onboarding_test`.
+
 ## Local development
 
 The backend runs in Docker. On this Windows machine, Smart App Control blocks the native extensions of the PostgreSQL driver, so neither the app nor its tests run on host Python.
@@ -44,6 +76,14 @@ curl -H "Authorization: Bearer <access_token>" http://127.0.0.1:8000/api/v1/work
 Roles: `requester`, `reviewer:iam-engineering`, `reviewer:iam-security`, `reviewer:customer-identity`, `operator`, `auditor`. `POST :8001/rotate` rotates the signing key. The issuer keeps the previous key published, and its keys are regenerated on restart.
 
 ## Checks
+
+Frontend (Vitest component and logic tests, TypeScript):
+
+```sh
+docker compose run --rm --no-deps frontend sh -c "npm install && npx tsc --noEmit && npm test"
+```
+
+Backend:
 
 ```sh
 docker compose run --rm --no-deps backend python -m pytest -q

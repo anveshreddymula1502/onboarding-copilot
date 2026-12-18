@@ -132,3 +132,8 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
         log.exception("unhandled_error", error_type=type(exc).__name__)
         return error_response(500, "internal_error", "Internal server error")
+
+
+class DecisionNotAllowed(AppError):
+    status_code = 409
+    code = "decision_not_allowed"
