@@ -19,6 +19,11 @@ ENV VITE_ISSUER_URL=$VITE_ISSUER_URL VITE_TOKEN_URL=$VITE_TOKEN_URL VITE_CLIENT_
 RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
+# Apply Alpine security updates at build time (CI's image scan fails on fixable criticals),
+# then drop back to the unprivileged nginx user.
+USER root
+RUN apk upgrade --no-cache
+USER 101
 COPY deploy/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/docker/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /src/dist /usr/share/nginx/html
