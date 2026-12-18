@@ -28,7 +28,7 @@ from app.workflows.schemas import (
 )
 from app.workflows.states import EVENTS, RETRY_EVENTS, Event, State, authorize, next_state
 
-VIEW_ALL_ROLES: frozenset[Role] = REVIEWER_ROLES | {Role.OPERATOR, Role.AUDITOR}
+VIEW_ALL_ROLES: frozenset[Role] = REVIEWER_ROLES | {Role.OPERATOR, Role.AUDITOR, Role.ADMIN}
 
 # Events that move a workflow into a stage the worker must run. The job is enqueued in the
 # same transaction as the transition (transactional outbox). SUBMIT enqueues in submit().

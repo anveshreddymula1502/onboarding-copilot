@@ -66,7 +66,7 @@ async def test_issued_token_verifies_with_dev_prefix(issuer: httpx.AsyncClient) 
 
 
 async def test_unknown_role_rejected(issuer: httpx.AsyncClient) -> None:
-    response = await issuer.post("/token", json={"subject": "alice", "roles": ["admin"]})
+    response = await issuer.post("/token", json={"subject": "alice", "roles": ["superadmin"]})
     assert response.status_code == 422
 
 

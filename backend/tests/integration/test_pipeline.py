@@ -251,8 +251,15 @@ async def test_concurrent_workers_process_a_job_once(
     _, alice = _person()
     workflow_id = await _submit(client, alice)
     workers = [_worker(db) for _ in range(3)]
-    for _ in range(4):  # several rounds of concurrent claiming until the queue is empty
-        await asyncio.gather(*(w.run_once() for w in workers))
+    # Rounds of concurrent claiming until a round finds nothing to do. A fixed number of
+    # rounds was flaky: a round can find the queue empty just before the next stage's job
+    # is committed by another worker.
+    for _ in range(20):
+        claimed = await asyncio.gather(*(w.run_once() for w in workers))
+        if not any(claimed):
+            claimed = await asyncio.gather(*(w.run_once() for w in workers))
+            if not any(claimed):
+                break
 
     assert (await _get(client, alice, workflow_id))["state"] == "PENDING_APPROVAL"
     actions = [e["action"] for e in await _get(client, alice, workflow_id, "/audit-events")]

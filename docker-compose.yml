@@ -104,7 +104,7 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    command: sh -c "npm install --no-audit --no-fund && npm run dev"
+    command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0"
 
 volumes:
   pgdata:

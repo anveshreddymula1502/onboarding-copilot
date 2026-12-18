@@ -36,6 +36,7 @@ PERSONAS: list[tuple[str, list[Role], str]] = [
     ("carla", [Role.REVIEWER_CUSTOMER_IDENTITY], "Customer identity reviewer"),
     ("olivia", [Role.OPERATOR], "Operator (retries failed steps)"),
     ("audrey", [Role.AUDITOR], "Auditor (read-only)"),
+    ("adam", [Role.ADMIN], "Platform admin (AI operations dashboard)"),
 ]
 
 

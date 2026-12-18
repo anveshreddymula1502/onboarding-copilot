@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api";
 import { IS_DEV_ISSUER, completeLogin, getToken, logout, startLogin } from "./auth";
-import { ListIcon, LogoutIcon, PlusIcon, ShieldIcon } from "./components/Icons";
+import { ChartIcon, ListIcon, LogoutIcon, PlusIcon, ShieldIcon } from "./components/Icons";
 import { ROLE_LABEL, displayName, initials } from "./labels";
+import { AdminDashboard } from "./pages/AdminDashboard";
 import { RequestFormPage } from "./pages/RequestFormPage";
 import { WorkflowDetail } from "./pages/WorkflowDetail";
 import { WorkflowList } from "./pages/WorkflowList";
@@ -111,6 +112,7 @@ function Shell() {
     api.me().then(setMe).catch(() => setMe(null));
   }, []);
   const canSubmit = me?.roles.some((r) => r === "requester" || r.startsWith("reviewer:"));
+  const canSeeOps = me?.roles.some((r) => r === "admin" || r === "operator" || r === "auditor");
   const signOut = () => {
     logout();
     window.location.assign("/");
@@ -128,6 +130,14 @@ function Shell() {
             <NavLink to="/new" className="nav-link">
               <PlusIcon /> New request
             </NavLink>
+          )}
+          {canSeeOps && (
+            <>
+              <span className="nav-heading">Administration</span>
+              <NavLink to="/ops" className="nav-link">
+                <ChartIcon /> AI operations
+              </NavLink>
+            </>
           )}
         </nav>
         <div className="sidebar-foot">
@@ -158,6 +168,7 @@ function Shell() {
           <Routes>
             <Route path="/" element={<WorkflowList me={me} />} />
             <Route path="/new" element={<RequestFormPage />} />
+            <Route path="/ops" element={<AdminDashboard />} />
             <Route path="/workflows/:id" element={<WorkflowDetail me={me} />} />
             <Route path="/workflows/:id/revise" element={<RequestFormPage />} />
             <Route path="*" element={<p>Page not found.</p>} />

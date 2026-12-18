@@ -70,9 +70,12 @@ class AnalysisResult:
 
 
 class _StepFailed(Exception):
-    def __init__(self, status: StepStatus, detail: str) -> None:
+    def __init__(
+        self, status: StepStatus, detail: str, usage: dict[str, int] | None = None
+    ) -> None:
         self.status = status
         self.detail = detail
+        self.usage = usage
 
 
 def evidence_item(e: Evidence) -> dict[str, Any]:
@@ -105,6 +108,17 @@ class AnalysisService:
         self._timeout = timeout_seconds
         self._max_retries = max_retries
         self._backoff = backoff_seconds
+
+    def describe(self) -> dict[str, Any]:
+        """Configuration summary for the operations dashboard."""
+        return {
+            "model_provider": self._model.name,
+            "model": self._model.model,
+            "prompts": {step: prompts.prompt_version(step) for step in prompts.PROMPTS},
+            "retriever": self._retriever.name,
+            "retrieval_index": self._retriever.index_version,
+            "corpus_documents": len(self._retriever.document_versions),
+        }
 
     async def analyze(self, req: OnboardingRequest) -> AnalysisResult:
         result = AnalysisResult(AnalysisOutcome.SUCCEEDED)
@@ -145,7 +159,7 @@ class AnalysisService:
 
         user = prompts.user_message(req, evidence)
         try:
-            knowledge = await self._model_step("knowledge", KnowledgeOutput, user)
+            knowledge, usage = await self._model_step("knowledge", KnowledgeOutput, user)
         except _StepFailed as exc:
             return self._stop(
                 result,
@@ -155,7 +169,11 @@ class AnalysisService:
                 self._versions("knowledge", retrieval_versions),
                 started,
             )
-        knowledge_output = {**retrieval, "model_output": knowledge.model_dump(mode="json")}
+        knowledge_output = {
+            **retrieval,
+            "model_output": knowledge.model_dump(mode="json"),
+            "usage": usage,
+        }
         if knowledge.abstained:
             result.steps.append(
                 StepRun(
@@ -186,7 +204,7 @@ class AnalysisService:
         for step, schema in steps:
             step_started = datetime.now(UTC)
             try:
-                output = await self._model_step(step, schema, user)
+                output, usage = await self._model_step(step, schema, user)
             except _StepFailed as exc:
                 return self._stop(
                     result, step, exc, {}, self._versions(step, retrieval_versions), step_started
@@ -195,7 +213,7 @@ class AnalysisService:
                 StepRun(
                     step,
                     StepStatus.SUCCEEDED,
-                    {"model_output": output.model_dump(mode="json")},
+                    {"model_output": output.model_dump(mode="json"), "usage": usage},
                     self._versions(step, retrieval_versions),
                     step_started,
                 )
@@ -214,7 +232,11 @@ class AnalysisService:
 
         return await self._with_retries("retrieval", search_all)
 
-    async def _model_step[M: BaseModel](self, step: str, schema: type[M], user: str) -> M:
+    async def _model_step[M: BaseModel](
+        self, step: str, schema: type[M], user: str
+    ) -> tuple[M, dict[str, int]]:
+        """Call the model and validate its output. Also returns prompt/response sizes, from
+        which the operations dashboard estimates tokens and cost."""
         request = ModelRequest(
             step=step,
             system=prompts.system_prompt(step),
@@ -222,14 +244,19 @@ class AnalysisService:
             response_schema=schema.model_json_schema(),
         )
         response = await self._with_retries(step, lambda: self._model.complete(request))
+        usage = {
+            "input_chars": len(request.system) + len(request.user),
+            "output_chars": len(response.text),
+        }
         try:
-            return schema.model_validate(json.loads(response.text))
+            return schema.model_validate(json.loads(response.text)), usage
         except (json.JSONDecodeError, ValidationError) as exc:
             log.warning("model_output_invalid", step=step, error_type=type(exc).__name__)
             raise _StepFailed(
                 StepStatus.INVALID_OUTPUT,
                 f"{type(exc).__name__}: {str(exc)[:500]}\n"
                 f"raw: {response.text[:_MAX_STORED_RAW_OUTPUT]}",
+                usage,
             ) from exc
 
     async def _with_retries[T](self, what: str, call: Callable[[], Awaitable[T]]) -> T:
@@ -268,8 +295,9 @@ class AnalysisService:
         versions: dict[str, Any],
         started: datetime,
     ) -> AnalysisResult:
-        result.steps.append(
-            StepRun(step, exc.status, {**output, "error": exc.detail}, versions, started)
-        )
+        failed_output = {**output, "error": exc.detail}
+        if exc.usage is not None:  # the model answered, but the answer was invalid
+            failed_output["usage"] = exc.usage
+        result.steps.append(StepRun(step, exc.status, failed_output, versions, started))
         result.outcome = _OUTCOME_FOR_STATUS[exc.status]
         return result
