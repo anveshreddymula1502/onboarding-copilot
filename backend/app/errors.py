@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.observability import metrics
 from app.observability.correlation import get_correlation_id
 
 log = structlog.get_logger(__name__)
@@ -110,6 +111,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:
         if isinstance(exc, Unauthenticated | Forbidden | AuthUnavailable):
+            metrics.AUTH_FAILURES.labels(exc.code).inc()
             log.warning(
                 "auth_failure",
                 code=exc.code,
@@ -137,3 +139,17 @@ def install_error_handlers(app: FastAPI) -> None:
 class DecisionNotAllowed(AppError):
     status_code = 409
     code = "decision_not_allowed"
+
+
+class RateLimited(AppError):
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, message: str, retry_after_seconds: int) -> None:
+        super().__init__(message, details={"retry_after_seconds": retry_after_seconds})
+        self.headers = {"Retry-After": str(retry_after_seconds)}
+
+
+class TooManyOpenRequests(AppError):
+    status_code = 429
+    code = "too_many_open_requests"

@@ -1,0 +1,22 @@
+# Non-secret settings. Secrets (database URLs) come from the "onboarding-secrets" Secret,
+# which the environment's secret store creates (e.g. External Secrets); it is never committed.
+#   keys: database-url (app role), migrator-database-url (schema owner)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: onboarding-config
+data:
+  APP_ENV: staging
+  LOG_LEVEL: INFO
+  AUTH_ISSUER: https://idp.example.com/am/oauth2/realms/root/realms/workforce
+  AUTH_AUDIENCE: onboarding-api
+  AUTH_JWKS_URL: https://idp.example.com/am/oauth2/realms/root/realms/workforce/connect/jwk_uri
+  AUTH_ROLES_CLAIM: roles
+  IAM_ADAPTER: mock
+  ALLOW_MOCK_IAM: "false"
+  MODEL_PROVIDER: fake
+  RATE_LIMIT_MUTATIONS_PER_MINUTE: "60"
+  MAX_OPEN_REQUESTS_PER_REQUESTER: "50"
+  METRICS_ENABLED: "true"
+  WORKER_METRICS_PORT: "9100"
+  WORKER_LIVENESS_FILE: /tmp/worker-alive

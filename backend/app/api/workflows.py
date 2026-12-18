@@ -52,7 +52,10 @@ async def submit_workflow(
         request=request,
         body=body,
         status_code=201,
-        operation=lambda: WorkflowService(session).submit(actor, body),
+        operation=lambda: WorkflowService(
+            session,
+            max_open_per_requester=request.app.state.settings.max_open_requests_per_requester,
+        ).submit(actor, body),
     )
 
 
@@ -68,9 +71,11 @@ async def list_workflows(
 
 @router.get("/{workflow_id}", response_model=WorkflowView, responses=_ERRORS)
 async def get_workflow(
-    workflow_id: uuid.UUID, actor: ActorDep, session: SessionDep
+    workflow_id: uuid.UUID, request: Request, actor: ActorDep, session: SessionDep
 ) -> WorkflowView:
-    return await WorkflowService(session).get(actor, workflow_id)
+    view = await WorkflowService(session).get(actor, workflow_id)
+    request.state.ticket = view.ticket
+    return view
 
 
 @router.get("/{workflow_id}/audit-events", response_model=list[AuditEventView], responses=_ERRORS)

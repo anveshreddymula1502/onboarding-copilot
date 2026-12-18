@@ -1,0 +1,26 @@
+# Shared development cluster: one replica each, mock IAM and fake model explicitly allowed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: onboarding-dev
+resources:
+  - ../../base
+patches:
+  - target: {kind: ConfigMap, name: onboarding-config}
+    patch: |-
+      - {op: replace, path: /data/APP_ENV, value: staging}
+      - {op: replace, path: /data/ALLOW_MOCK_IAM, value: "true"}
+      - {op: replace, path: /data/LOG_LEVEL, value: DEBUG}
+  - target: {kind: Deployment, name: onboarding-(api|frontend)}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 1}
+  - target: {kind: HorizontalPodAutoscaler, name: onboarding-api}
+    patch: |-
+      - {op: replace, path: /spec/minReplicas, value: 1}
+      - {op: replace, path: /spec/maxReplicas, value: 2}
+  - target: {kind: PodDisruptionBudget, name: onboarding-api}
+    patch: |-
+      - {op: replace, path: /spec/minAvailable, value: 0}
+  - target: {kind: Ingress, name: onboarding}
+    patch: |-
+      - {op: replace, path: /spec/tls/0/hosts/0, value: onboarding.dev.example.com}
+      - {op: replace, path: /spec/rules/0/host, value: onboarding.dev.example.com}

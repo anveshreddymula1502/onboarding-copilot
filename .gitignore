@@ -35,3 +35,4 @@ evals/reports/golden-*
 .idea/
 .DS_Store
 Thumbs.db
+backups/

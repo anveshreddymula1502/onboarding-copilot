@@ -75,7 +75,10 @@ async def main() -> None:
     parser.add_argument("--dataset", default="golden-v1")
     parser.add_argument("--split", choices=["dev", "validation", "heldout", "all"], default="dev")
     parser.add_argument("--model", default="fake", help="model provider (only 'fake' exists today)")
-    parser.add_argument("--corpus", default=os.environ.get("CORPUS_DIR", "/app/corpus"))
+    parser.add_argument(
+        "--corpus",
+        default=os.environ.get("CORPUS_DIR", os.path.join(os.environ.get("BACKEND_DIR", "/app"), "corpus")),
+    )
     parser.add_argument("--fail-on-gate", action="store_true")
     args = parser.parse_args()
     configure_logging("CRITICAL")  # injected faults log errors by design; keep output readable

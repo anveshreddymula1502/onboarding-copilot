@@ -1,6 +1,6 @@
 # Evaluation report: golden-v1 / validation
 
-- **Run:** 2026-12-18T12:55:41.725812+00:00 · 149 cases · git `7ef0f04`
+- **Run:** 2026-12-18T13:35:35.281707+00:00 · 149 cases · git `unknown`
 - **Versions:** dataset `golden-v1` (sha256 `63ba490ce7b139ba…`), evaluator `evaluator-v1`, policy `policy-v0.1`, model `fake/fake-model-v1`, prompts `{"knowledge": "knowledge-v1", "planning": "planning-v1", "routing": "routing-v1"}`, index `local-bm25:corpus-3fe2a43ba089`
 
 > **Model: deterministic fake provider.** AI-quality numbers (grounding, citations, planning, routing) describe the fake's template behaviour, not a real model. They validate the harness; rerun with a real provider to measure model quality.
@@ -52,9 +52,9 @@
 
 | Stage | p50 ms | p95 ms |
 |---|---|---|
-| analysis | 2.95 | 6.05 |
-| validation | 0.07 | 0.15 |
-| verification | 0.07 | 0.28 |
+| analysis | 3.15 | 7.18 |
+| validation | 0.09 | 0.38 |
+| verification | 0.07 | 0.31 |
 
 Estimated tokens per analysed case: 7149 (characters ÷ 4); cost per case: $0.00 (fake model).
 

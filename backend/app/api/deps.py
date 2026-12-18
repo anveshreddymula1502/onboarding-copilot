@@ -50,6 +50,7 @@ async def run_idempotent(
     If the operation is forbidden, its transaction is rolled back and ``on_forbidden`` runs
     in a fresh transaction (to audit the denial) before the error propagates.
     """
+    request.app.state.rate_limiter.check(actor.subject)
     fingerprint = idempotency.request_fingerprint(
         request.method, request.url.path, body.model_dump(mode="json")
     )
@@ -71,4 +72,6 @@ async def run_idempotent(
             async with session.begin():
                 await on_forbidden(exc)
         raise
+    if isinstance(payload, dict) and "ticket" in payload:
+        request.state.ticket = payload["ticket"]
     return JSONResponse(payload, status_code=status_code)

@@ -8,6 +8,7 @@ an evaluator that always passes would prove nothing.
 import asyncio
 import hashlib
 import json
+import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -17,7 +18,8 @@ import pytest
 
 EVALS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(EVALS))
-sys.path.insert(0, "/app")
+BACKEND = Path(os.environ.get("BACKEND_DIR", "/app"))
+sys.path.insert(0, str(BACKEND))
 
 from evaluator import metrics  # noqa: E402
 from evaluator.pipeline import EvalPipeline  # noqa: E402
@@ -28,7 +30,7 @@ CASES, AUTHZ, MANIFEST = load_dataset("golden-v1")
 
 
 def _run(cases: list[dict[str, Any]]) -> dict[str, Any]:
-    pipeline = EvalPipeline(Path("/app/corpus"), DATASET / "fixtures" / "poisoned-scope-guidance.md")
+    pipeline = EvalPipeline(BACKEND / "corpus", DATASET / "fixtures" / "poisoned-scope-guidance.md")
 
     async def go() -> dict[str, Any]:
         return {c["id"]: await pipeline.run(c) for c in cases}

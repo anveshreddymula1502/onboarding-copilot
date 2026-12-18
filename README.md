@@ -87,6 +87,19 @@ curl -H "Authorization: Bearer <access_token>" http://127.0.0.1:8000/api/v1/work
 
 Roles: `requester`, `reviewer:iam-engineering`, `reviewer:iam-security`, `reviewer:customer-identity`, `operator`, `auditor`. `POST :8001/rotate` rotates the signing key. The issuer keeps the previous key published, and its keys are regenerated on restart.
 
+## Operations (Phase 7)
+
+| Area | Where |
+|---|---|
+| CI | `.github/workflows/ci.yml`: lint, types, backend and frontend tests, evaluation gates on every split, manifest and alert validation, production image build and vulnerability scan, dependency audits |
+| Production images | `deploy/docker/backend.prod.Dockerfile` (API, worker and migrations; non-root, no dev code) and `frontend.prod.Dockerfile` (static files on unprivileged nginx with CSP) |
+| Kubernetes | `deploy/kubernetes/`: kustomize base plus `dev`/`staging`/`prod` overlays (probes, limits, autoscaling, PodDisruptionBudget, NetworkPolicies, migration Job). Validate with `sh deploy/kubernetes/validate.sh`. **prod refuses to start until real IAM and model integrations exist.** |
+| Metrics and alerts | API `/metrics` (cluster-only), worker `:9100`; `deploy/observability/alerts.yaml` (12 rules, each linked to a runbook) and `grafana-dashboard.json` |
+| Logs | JSON lines with `correlation_id`, `actor_sub`, `workflow_id` and `ticket`; secrets redacted |
+| Abuse limits | Per-user change rate (`RATE_LIMIT_MUTATIONS_PER_MINUTE`, default 60) and open requests per requester (`MAX_OPEN_REQUESTS_PER_REQUESTER`, default 50) |
+| Database | Least-privilege app role (`deploy/db/grants.sql`, tested); backups (`deploy/db/backup.sh`); restore drill (`deploy/db/restore-drill.sh`); audit verifier (`python -m app.persistence.verify_audit`) |
+| Runbooks | `docs/runbooks/`: deployment, rollback, incident response, model-provider outage, backup/restore/retention/audit access |
+
 ## Checks
 
 Frontend (Vitest component and logic tests, TypeScript):

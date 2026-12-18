@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.6"
+
+jobs:
+  backend:
+    name: Backend, evaluation gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: onboarding
+          POSTGRES_PASSWORD: onboarding_ci_only
+          POSTGRES_DB: onboarding_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U onboarding -d onboarding_test"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_ci_only@localhost:5432/onboarding_test
+      BACKEND_DIR: ${{ github.workspace }}/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install dependencies (locked)
+        working-directory: backend
+        run: uv sync --frozen
+      - name: Lint and format
+        working-directory: backend
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Type check
+        working-directory: backend
+        run: uv run mypy app dev_issuer
+      - name: Tests (unit + integration against PostgreSQL)
+        working-directory: backend
+        run: uv run pytest -q
+      - name: Evaluation harness tests (incl. sensitivity)
+        run: uv run --project backend python -m pytest -q -c evals/pyproject.toml evals/tests
+      - name: Dataset is reproducible
+        run: |
+          python3 evals/generator/build_dataset.py > /dev/null
+          git diff --exit-code -- evals/datasets
+      - name: Golden-set evaluation gates (all splits)
+        run: |
+          for split in dev validation heldout; do
+            GIT_COMMIT=${GITHUB_SHA::7} uv run --project backend python evals/evaluator/run_eval.py --split "$split" --fail-on-gate
+          done
+      - name: Upload evaluation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-reports
+          path: evals/reports/
+      - name: Dependency audit (Python, runtime deps)
+        working-directory: backend
+        run: |
+          uv export --frozen --no-dev --no-hashes --format requirements-txt > /tmp/requirements.txt
+          uvx pip-audit --requirement /tmp/requirements.txt --disable-pip --no-deps
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+      - name: Dependency audit (runtime deps)
+        run: npm audit --omit=dev --audit-level=high
+
+  deploy-config:
+    name: Kubernetes manifests, alert rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render and schema-validate overlays
+        run: sh deploy/kubernetes/validate.sh
+      - name: Validate Prometheus alert rules
+        run: >-
+          docker run --rm -v "$PWD/deploy/observability:/o:ro" --entrypoint promtool
+          prom/prometheus:v2.55.1 check rules /o/alerts.yaml
+      - name: Grafana dashboard is valid JSON
+        run: python3 -m json.tool deploy/observability/grafana-dashboard.json > /dev/null
+
+  images:
+    name: Production images and vulnerability scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -f deploy/docker/backend.prod.Dockerfile -t onboarding-backend:${GITHUB_SHA::7} .
+      - name: Build frontend image
+        run: >-
+          docker build -f deploy/docker/frontend.prod.Dockerfile
+          --build-arg VITE_ISSUER_URL=https://idp.example.com
+          -t onboarding-frontend:${GITHUB_SHA::7} .
+      - name: Images run as non-root and exclude dev code
+        run: |
+          test "$(docker run --rm --entrypoint id onboarding-backend:${GITHUB_SHA::7} -u)" = "10001"
+          ! docker run --rm --entrypoint ls onboarding-backend:${GITHUB_SHA::7} /app | grep -E 'dev_issuer|devtools|tests'
+      - name: Scan images (fail on fixable critical vulnerabilities)
+        run: |
+          for image in onboarding-backend onboarding-frontend; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.57.1 image \
+              --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$image:${GITHUB_SHA::7}"
+          done
