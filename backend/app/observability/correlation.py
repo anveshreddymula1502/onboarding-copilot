@@ -40,5 +40,5 @@ async def correlation_middleware(
         )
         return response
     finally:
-        structlog.contextvars.unbind_contextvars("correlation_id")
+        structlog.contextvars.clear_contextvars()
         _correlation_id.reset(token)

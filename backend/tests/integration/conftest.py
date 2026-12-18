@@ -25,6 +25,7 @@ from app.persistence.db import Database
 from app.workflows.schemas import OnboardingRequest, WorkflowView
 from app.workflows.service import WorkflowService
 from app.workflows.states import Event
+from tests.auth_helpers import TEST_AUDIENCE, TEST_ISSUER, StaticJwksSource
 from tests.factories import valid_request
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -60,14 +61,21 @@ def settings(database_url: str) -> Settings:
     return Settings(
         app_env="test",
         database_url=database_url,
-        dev_identity_enabled=True,
+        auth_issuer=TEST_ISSUER,
+        auth_audience=TEST_AUDIENCE,
+        auth_jwks_url="https://unused.invalid/jwks",  # replaced by jwks_source
         _env_file=None,  # type: ignore[call-arg]
     )
 
 
 @pytest.fixture
-async def app(settings: Settings) -> AsyncIterator[FastAPI]:
-    application = create_app(settings)
+def jwks_source() -> StaticJwksSource:
+    return StaticJwksSource()
+
+
+@pytest.fixture
+async def app(settings: Settings, jwks_source: StaticJwksSource) -> AsyncIterator[FastAPI]:
+    application = create_app(settings, jwks_source=jwks_source)
     yield application
     await application.state.db.dispose()
 

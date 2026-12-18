@@ -101,6 +101,9 @@ async def cancel_workflow(
             expected_version=body.expected_version,
             reason=body.reason,
         ),
+        on_forbidden=lambda exc: WorkflowService(session).record_denial(
+            actor, workflow_id, Event.CANCEL, exc.message
+        ),
     )
 
 
@@ -122,5 +125,8 @@ async def revise_workflow(
         status_code=200,
         operation=lambda: WorkflowService(session).revise(
             actor, workflow_id, expected_version=body.expected_version, request=body.request
+        ),
+        on_forbidden=lambda exc: WorkflowService(session).record_denial(
+            actor, workflow_id, Event.REVISE, exc.message
         ),
     )

@@ -94,6 +94,22 @@ class WorkflowService:
         )
         return self._view(workflow, request)
 
+    async def record_denial(
+        self, actor: Actor, workflow_id: uuid.UUID, event: Event, message: str
+    ) -> None:
+        """Audit a forbidden attempt on a workflow the actor can see (state is unchanged)."""
+        workflow = await self._load_visible(actor, workflow_id, for_update=True)
+        await audit.append_event(
+            self._session,
+            workflow_id=workflow.id,
+            actor=actor,
+            action=f"DENIED_{event}",
+            from_state=workflow.state,
+            to_state=workflow.state,
+            revision=workflow.current_revision,
+            details={"reason": message},
+        )
+
     async def get(self, actor: Actor, workflow_id: uuid.UUID) -> WorkflowView:
         workflow = await self._load_visible(actor, workflow_id)
         return self._view(workflow, await self._current_request(workflow))

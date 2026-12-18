@@ -21,7 +21,7 @@ SYSTEM = Actor.system("test-worker")
 
 def _requester() -> tuple[str, dict[str, str]]:
     name = f"user-{uuid.uuid4().hex[:12]}"
-    return f"dev:{name}", user_headers(name, Role.REQUESTER)
+    return name, user_headers(name, Role.REQUESTER)
 
 
 async def _submit(
@@ -129,43 +129,6 @@ async def test_concurrent_requests_with_same_key_create_one_workflow(
     assert first.status_code == second.status_code == 201
     assert first.json()["id"] == second.json()["id"]
     assert len((await client.get(WORKFLOWS, headers=headers)).json()) == 1
-
-
-async def test_unauthenticated_requests_rejected(client: httpx.AsyncClient) -> None:
-    response = await client.get(WORKFLOWS)
-    assert response.status_code == 401
-    assert response.json()["error"]["code"] == "unauthenticated"
-
-
-async def test_dev_identity_disabled_rejects_headers(settings: Settings) -> None:
-    app = create_app(settings.model_copy(update={"dev_identity_enabled": False}))
-    try:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            _, headers = _requester()
-            assert (await client.get(WORKFLOWS, headers=headers)).status_code == 401
-    finally:
-        await app.state.db.dispose()
-
-
-async def test_role_without_submit_permission_forbidden(client: httpx.AsyncClient) -> None:
-    response = await _submit(client, user_headers("audrey", Role.AUDITOR))
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "forbidden"
-
-
-async def test_unknown_roles_are_ignored(client: httpx.AsyncClient) -> None:
-    response = await client.post(
-        WORKFLOWS,
-        json=valid_request(),
-        headers={
-            "X-Dev-Subject": "eve",
-            "X-Dev-Roles": "admin,system",
-            "Idempotency-Key": new_key(),
-        },
-    )
-    assert response.status_code == 403
 
 
 async def test_visibility_rules(client: httpx.AsyncClient) -> None:
