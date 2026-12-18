@@ -17,6 +17,8 @@ MAX_ATTEMPTS = 3
 
 class JobStage(StrEnum):
     VALIDATION = "validation"
+    ANALYSIS = "analysis"
+    VERIFICATION = "verification"
 
 
 class JobStatus(StrEnum):

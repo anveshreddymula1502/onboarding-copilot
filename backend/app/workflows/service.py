@@ -29,11 +29,15 @@ from app.workflows.states import EVENTS, RETRY_EVENTS, Event, State, authorize, 
 
 VIEW_ALL_ROLES: frozenset[Role] = REVIEWER_ROLES | {Role.OPERATOR, Role.AUDITOR}
 
-# Events after which the worker must pick the workflow up. Worker-driven transitions
-# continue within the worker. Retries of later stages are added with those stages (Phase 4).
+# Events that move a workflow into a stage the worker must run. The job is enqueued in the
+# same transaction as the transition (transactional outbox). SUBMIT enqueues in submit().
 _JOB_AFTER_EVENT: dict[Event, JobStage] = {
     Event.REVISE: JobStage.VALIDATION,
     Event.RETRY_VALIDATION: JobStage.VALIDATION,
+    Event.VALIDATION_PASSED: JobStage.ANALYSIS,
+    Event.RETRY_ANALYSIS: JobStage.ANALYSIS,
+    Event.ANALYSIS_SUCCEEDED: JobStage.VERIFICATION,
+    Event.RETRY_VERIFICATION: JobStage.VERIFICATION,
 }
 
 

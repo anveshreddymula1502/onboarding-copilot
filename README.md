@@ -17,7 +17,15 @@ The worker validates each submitted request against the policy catalogue and the
 IAM_MOCK_FAULTS='{"get_realm": "unavailable"}' docker compose up -d --force-recreate --no-deps worker
 ```
 
-Faults: `unavailable`, `timeout`, `internal_error`, `hang`, on `get_realm`, `list_trees`, or `client_exists`. The worker has no live reload; run `docker compose restart worker` after code changes.
+Faults: `unavailable`, `timeout`, `internal_error`, `hang`, on `get_realm`, `list_trees`, or `client_exists`.
+
+After validation, the worker runs the AI steps against the synthetic corpus in `backend/corpus/`: knowledge (cited guidance), planning (tasks), and routing (suggested teams). It then runs deterministic verification. A workflow ends in `PENDING_APPROVAL`, or in `NEEDS_REVIEW` if the system abstains, gets invalid output, or verification finds a problem. The model is a deterministic fake. To simulate a misbehaving model:
+
+```sh
+MODEL_FAKE_FAULTS='{"planning": "follow_injection"}' docker compose up -d --force-recreate --no-deps worker
+```
+
+Steps: `knowledge`, `planning`, `routing`. Faults: `invalid_json`, `schema_violation`, `abstain`, `abstain_conflicting`, `cite_unretrieved`, `uncited_task`, `propose_invalid_setting`, `follow_injection`, `timeout`, `unavailable`, `hang`. The worker has no live reload; run `docker compose restart worker` after code changes.
 
 - OpenAPI UI: http://127.0.0.1:8000/docs
 - State-changing `POST`s require an `Idempotency-Key` header (8–128 chars of `[A-Za-z0-9_-]`).
