@@ -1,6 +1,6 @@
 # Evaluation Plan and Acceptance Criteria (Phase 0 proposal)
 
-Status: **proposed — pending review**. Release gates are defined in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md#phase-6---golden-dataset-and-evaluation) and are not repeated here. Treat them as prototype gates to calibrate.
+Status: **implemented in Phase 6**: see [`evals/README.md`](../evals/README.md) for the dataset (`golden-v1`, 585 cases plus 160 authorization checks), the evaluator command, metric definitions and results. Release gates are defined in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md#phase-6---golden-dataset-and-evaluation) and are not repeated here. Treat them as prototype gates to calibrate.
 
 ## 1. Case format
 

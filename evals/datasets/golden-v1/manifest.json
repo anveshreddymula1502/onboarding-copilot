@@ -1,0 +1,28 @@
+{
+  "version": "golden-v1",
+  "cases": 585,
+  "authz_checks": 160,
+  "splits": {
+    "dev": 285,
+    "validation": 149,
+    "heldout": 151
+  },
+  "categories": {
+    "abstention": 18,
+    "iam": 91,
+    "injection": 43,
+    "oidc": 100,
+    "reliability": 77,
+    "required_fields": 46,
+    "routing": 18,
+    "schema": 26,
+    "scopes": 37,
+    "uris": 113,
+    "valid": 16
+  },
+  "sha256": {
+    "cases.jsonl": "63ba490ce7b139ba62671db50b0453ed1e170b85905b77e275114463e2ef093d",
+    "authz.jsonl": "e07253d31eb22b166183dc9e2079118054caf2ff48e417abff401ab70661501e",
+    "fixtures/poisoned-scope-guidance.md": "34ad4369833a463991f3ad3f2bb272b34b3ed5933a97ff4938e74b7ca5d9b745"
+  }
+}
