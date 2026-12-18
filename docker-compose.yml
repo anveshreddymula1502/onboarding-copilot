@@ -1,0 +1,44 @@
+# Local development dependencies only. Credentials here are for a throwaway
+# local database bound to 127.0.0.1 and must never be reused elsewhere.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: onboarding
+      POSTGRES_PASSWORD: onboarding_local_only
+      POSTGRES_DB: onboarding
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U onboarding -d onboarding"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # Runs the API with source mounted for live reload. Tests:
+  #   docker compose run --rm backend python -m pytest
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/docker/backend.Dockerfile
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_local_only@postgres:5432/onboarding
+      TEST_DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_local_only@postgres:5432/onboarding_test
+      DEV_IDENTITY_ENABLED: "true"
+    volumes:
+      - ./backend:/app
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn --factory app.main:create_app --host 0.0.0.0 --port 8000 --reload"
+
+volumes:
+  pgdata:
