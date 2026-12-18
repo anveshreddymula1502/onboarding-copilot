@@ -112,7 +112,7 @@ Rules that apply to every transition:
 
 ## 4. Roles and permissions
 
-Roles come from a verified OIDC token claim (claim name to be confirmed with PingAM; local dev uses a clearly labelled dev issuer).
+Roles come from a verified OIDC access-token claim (`AUTH_ROLES_CLAIM`, default `roles`; to be confirmed with PingAM). Locally, tokens come from the `dev-issuer` service, which is never deployed. A forbidden mutation on a workflow the actor can see is recorded as a `DENIED_<EVENT>` audit event. Failed authentication is logged, not audited, because there is no trusted identity to attribute it to.
 
 | Action | requester | reviewer:iam-engineering | reviewer:iam-security | reviewer:customer-identity | operator | auditor |
 |---|---|---|---|---|---|---|

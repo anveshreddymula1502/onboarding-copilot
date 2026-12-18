@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
@@ -7,20 +9,46 @@ from app.observability.logging import REDACTED, redact_sensitive
 DB_URL = "postgresql+asyncpg://u:p@localhost/db"
 
 
+def _settings(**overrides: Any) -> Settings:
+    values: dict[str, Any] = {
+        "database_url": DB_URL,
+        "auth_issuer": "https://am.example.com/am/oauth2/realms/root/realms/workforce",
+        "auth_audience": "onboarding-api",
+        "auth_jwks_url": "https://am.example.com/am/oauth2/connect/jwk_uri",
+        "_env_file": None,
+    }
+    values.update(overrides)
+    return Settings(**values)
+
+
 @pytest.mark.parametrize("env", ["staging", "production"])
-def test_dev_identity_refused_outside_local(env: str) -> None:
-    with pytest.raises(ValidationError, match="DEV_IDENTITY_ENABLED"):
-        Settings(app_env=env, database_url=DB_URL, dev_identity_enabled=True, _env_file=None)
+@pytest.mark.parametrize("field", ["auth_issuer", "auth_jwks_url"])
+def test_plain_http_issuer_refused_outside_local(env: str, field: str) -> None:
+    with pytest.raises(ValidationError, match="must use https"):
+        _settings(app_env=env, **{field: "http://dev-issuer:8001"})
 
 
 @pytest.mark.parametrize("env", ["local", "test"])
-def test_dev_identity_allowed_locally(env: str) -> None:
-    Settings(app_env=env, database_url=DB_URL, dev_identity_enabled=True, _env_file=None)
+def test_plain_http_issuer_allowed_locally(env: str) -> None:
+    _settings(
+        app_env=env,
+        auth_issuer="http://dev-issuer:8001",
+        auth_jwks_url="http://dev-issuer:8001/.well-known/jwks.json",
+    )
+
+
+@pytest.mark.parametrize("algorithms", [["none"], ["HS256"], ["RS256", "HS256"], []])
+def test_unsafe_algorithms_refused(algorithms: list[str]) -> None:
+    with pytest.raises(ValidationError, match="AUTH_ALGORITHMS"):
+        _settings(auth_algorithms=algorithms)
+
+
+def test_production_settings_accepted() -> None:
+    _settings(app_env="production", auth_algorithms=["RS256", "ES256"])
 
 
 def test_database_url_not_in_repr() -> None:
-    settings = Settings(database_url=DB_URL, _env_file=None)
-    assert "u:p" not in repr(settings)
+    assert "u:p" not in repr(_settings())
 
 
 def test_redaction_is_recursive() -> None:

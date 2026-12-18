@@ -28,7 +28,11 @@ services:
       APP_ENV: local
       DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_local_only@postgres:5432/onboarding
       TEST_DATABASE_URL: postgresql+asyncpg://onboarding:onboarding_local_only@postgres:5432/onboarding_test
-      DEV_IDENTITY_ENABLED: "true"
+      AUTH_ISSUER: http://dev-issuer:8001
+      AUTH_AUDIENCE: onboarding-api
+      AUTH_JWKS_URL: http://dev-issuer:8001/.well-known/jwks.json
+      # File events from Windows bind mounts don't reach the container; poll for --reload.
+      WATCHFILES_FORCE_POLLING: "true"
     volumes:
       - ./backend:/app
     ports:
@@ -36,9 +40,26 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      dev-issuer:
+        condition: service_started
     command: >
       sh -c "alembic upgrade head &&
              uvicorn --factory app.main:create_app --host 0.0.0.0 --port 8000 --reload"
+
+  # LOCAL ONLY: mints unauthenticated test tokens in place of PingAM. Never deploy.
+  dev-issuer:
+    build:
+      context: .
+      dockerfile: deploy/docker/backend.Dockerfile
+    environment:
+      APP_ENV: local
+      DEV_ISSUER_ISSUER: http://dev-issuer:8001
+      DEV_ISSUER_AUDIENCE: onboarding-api
+    volumes:
+      - ./backend:/app
+    ports:
+      - "127.0.0.1:8001:8001"
+    command: uvicorn --factory dev_issuer.main:create_app --host 0.0.0.0 --port 8001
 
 volumes:
   pgdata:

@@ -7,6 +7,7 @@ import structlog
 from fastapi import FastAPI
 
 from app.api import health, workflows
+from app.auth.tokens import HttpJwksSource, JwksSource, KeySet, TokenVerifier
 from app.config import Settings, get_settings
 from app.errors import install_error_handlers
 from app.observability.correlation import correlation_middleware
@@ -16,17 +17,32 @@ from app.persistence.db import Database
 log = structlog.get_logger(__name__)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, jwks_source: JwksSource | None = None
+) -> FastAPI:
+    """``jwks_source`` overrides fetching keys from ``AUTH_JWKS_URL`` (used by tests)."""
     settings = settings or get_settings()
     configure_logging(settings.log_level)
     db = Database(settings.database_url.get_secret_value())
+    token_verifier = TokenVerifier(
+        KeySet(
+            jwks_source or HttpJwksSource(settings.auth_jwks_url),
+            cache_seconds=settings.auth_jwks_cache_seconds,
+        ),
+        issuer=settings.auth_issuer,
+        audience=settings.auth_audience,
+        algorithms=settings.auth_algorithms,
+        roles_claim=settings.auth_roles_claim,
+        leeway_seconds=settings.auth_leeway_seconds,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         log.info(
             "startup",
             app_env=settings.app_env,
-            dev_identity_enabled=settings.dev_identity_enabled,
+            auth_issuer=settings.auth_issuer,
+            auth_audience=settings.auth_audience,
         )
         yield
         await db.dispose()
@@ -39,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.db = db
+    app.state.token_verifier = token_verifier
     install_error_handlers(app)
     app.middleware("http")(correlation_middleware)
     app.include_router(health.router)

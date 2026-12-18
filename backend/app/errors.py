@@ -20,6 +20,7 @@ log = structlog.get_logger(__name__)
 class AppError(Exception):
     status_code = 500
     code = "internal_error"
+    headers: dict[str, str] | None = None
 
     def __init__(self, message: str, *, details: Any = None) -> None:
         super().__init__(message)
@@ -30,6 +31,23 @@ class AppError(Exception):
 class Unauthenticated(AppError):
     status_code = 401
     code = "unauthenticated"
+    headers = {"WWW-Authenticate": "Bearer"}
+
+
+class InvalidToken(Unauthenticated):
+    """The client sees a generic message; ``reason`` is only logged."""
+
+    code = "invalid_token"
+    headers = {"WWW-Authenticate": 'Bearer error="invalid_token"'}
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("Invalid or expired access token")
+        self.reason = reason
+
+
+class AuthUnavailable(AppError):
+    status_code = 503
+    code = "auth_unavailable"
 
 
 class Forbidden(AppError):
@@ -62,7 +80,13 @@ class IdempotencyKeyReused(AppError):
     code = "idempotency_key_reused"
 
 
-def error_response(status_code: int, code: str, message: str, details: Any = None) -> JSONResponse:
+def error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    details: Any = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
     body = {
         "error": {
             "code": code,
@@ -71,7 +95,7 @@ def error_response(status_code: int, code: str, message: str, details: Any = Non
             "correlation_id": get_correlation_id(),
         }
     }
-    return JSONResponse(body, status_code=status_code)
+    return JSONResponse(body, status_code=status_code, headers=headers)
 
 
 def _sanitize_validation_errors(exc: RequestValidationError) -> list[dict[str, Any]]:
@@ -84,8 +108,16 @@ def _sanitize_validation_errors(exc: RequestValidationError) -> list[dict[str, A
 
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
-    async def _app_error(_: Request, exc: AppError) -> JSONResponse:
-        return error_response(exc.status_code, exc.code, exc.message, exc.details)
+    async def _app_error(request: Request, exc: AppError) -> JSONResponse:
+        if isinstance(exc, Unauthenticated | Forbidden | AuthUnavailable):
+            log.warning(
+                "auth_failure",
+                code=exc.code,
+                reason=getattr(exc, "reason", exc.message),
+                method=request.method,
+                path=request.url.path,
+            )
+        return error_response(exc.status_code, exc.code, exc.message, exc.details, exc.headers)
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:

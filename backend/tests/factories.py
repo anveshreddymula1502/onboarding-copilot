@@ -4,6 +4,7 @@ import uuid
 from typing import Any
 
 from app.auth.actor import Role
+from tests.auth_helpers import mint_token
 
 
 def valid_request(**overrides: Any) -> dict[str, Any]:
@@ -33,7 +34,8 @@ def valid_request(**overrides: Any) -> dict[str, Any]:
 
 
 def user_headers(subject: str, *roles: Role) -> dict[str, str]:
-    return {"X-Dev-Subject": subject, "X-Dev-Roles": ",".join(roles)}
+    """Authorization header with a token from the test issuer (tests/auth_helpers.py)."""
+    return {"Authorization": f"Bearer {mint_token(subject, [r.value for r in roles])}"}
 
 
 def new_key() -> str:

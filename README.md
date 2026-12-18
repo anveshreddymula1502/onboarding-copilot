@@ -8,18 +8,30 @@ The backend runs in Docker. On this Windows machine, Smart App Control blocks th
 
 ```sh
 docker compose up -d --wait postgres
-docker compose up backend                     # API on http://127.0.0.1:8000 (applies migrations, live reload)
+docker compose up backend   # API on :8000 (migrations + live reload); also starts dev-issuer on :8001
 ```
 
 - OpenAPI UI: http://127.0.0.1:8000/docs
-- Dev identity (local/test only, until Phase 2): send `X-Dev-Subject: alice` and `X-Dev-Roles: requester` (comma-separated roles, see `app/auth/actor.py`).
 - State-changing `POST`s require an `Idempotency-Key` header (8–128 chars of `[A-Za-z0-9_-]`).
+
+### Getting a token (local only)
+
+The `dev-issuer` service stands in for PingAM. It signs real JWTs, and the API verifies them through its published JWKS, exactly as it would verify PingAM tokens. It hands out a token for **any** subject and role without authentication. It refuses to start unless `APP_ENV` is `local` or `test`, and it prefixes subjects with `dev:`.
+
+```sh
+curl -s -X POST http://127.0.0.1:8001/token -H "Content-Type: application/json" \
+  -d '{"subject": "alice", "roles": ["requester"]}'
+# -> {"access_token": "...", "token_type": "Bearer", "expires_in": 900}
+curl -H "Authorization: Bearer <access_token>" http://127.0.0.1:8000/api/v1/workflows
+```
+
+Roles: `requester`, `reviewer:iam-engineering`, `reviewer:iam-security`, `reviewer:customer-identity`, `operator`, `auditor`. `POST :8001/rotate` rotates the signing key. The issuer keeps the previous key published, and its keys are regenerated on restart.
 
 ## Checks
 
 ```sh
 docker compose run --rm --no-deps backend python -m pytest -q
-docker compose run --rm --no-deps backend sh -c "python -m ruff check . && python -m ruff format --check . && python -m mypy app"
+docker compose run --rm --no-deps backend sh -c "python -m ruff check . && python -m ruff format --check . && python -m mypy app dev_issuer"
 ```
 
 Integration tests reset and migrate the `onboarding_test` database. They never touch `onboarding`.
