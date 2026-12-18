@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import ActorDep, IdempotencyKey, SessionDep, run_idempotent
-from app.workflows.schemas import AuditEventView, OnboardingRequest, WorkflowView
+from app.workflows.schemas import AuditEventView, OnboardingRequest, StepResultView, WorkflowView
 from app.workflows.service import WorkflowService
 from app.workflows.states import Event
 
@@ -128,5 +128,44 @@ async def revise_workflow(
         ),
         on_forbidden=lambda exc: WorkflowService(session).record_denial(
             actor, workflow_id, Event.REVISE, exc.message
+        ),
+    )
+
+
+class RetryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: Annotated[int, Field(ge=1)]
+
+
+@router.get("/{workflow_id}/steps", response_model=list[StepResultView], responses=_ERRORS)
+async def list_step_results(
+    workflow_id: uuid.UUID, actor: ActorDep, session: SessionDep
+) -> list[StepResultView]:
+    return await WorkflowService(session).step_results(actor, workflow_id)
+
+
+@router.post("/{workflow_id}/retry", response_model=WorkflowView, responses=_ERRORS)
+async def retry_workflow(
+    workflow_id: uuid.UUID,
+    body: RetryRequest,
+    request: Request,
+    actor: ActorDep,
+    session: SessionDep,
+    idempotency_key: IdempotencyKey,
+) -> JSONResponse:
+    """Operator action: resume the stage that failed and left the workflow in ERROR."""
+    return await run_idempotent(
+        session=session,
+        actor=actor,
+        key=idempotency_key,
+        request=request,
+        body=body,
+        status_code=200,
+        operation=lambda: WorkflowService(session).retry(
+            actor, workflow_id, expected_version=body.expected_version
+        ),
+        on_forbidden=lambda exc: WorkflowService(session).record_denial(
+            actor, workflow_id, "RETRY", exc.message
         ),
     )

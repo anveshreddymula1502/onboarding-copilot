@@ -8,8 +8,16 @@ The backend runs in Docker. On this Windows machine, Smart App Control blocks th
 
 ```sh
 docker compose up -d --wait postgres
-docker compose up backend   # API on :8000 (migrations + live reload); also starts dev-issuer on :8001
+docker compose up backend worker   # API :8000 (migrations, live reload), dev-issuer :8001, pipeline worker
 ```
+
+The worker validates each submitted request against the policy catalogue and the mock IAM adapter. Results are at `GET /api/v1/workflows/{id}/steps`. To simulate an IAM outage, restart the worker with a fault, then use `POST /api/v1/workflows/{id}/retry` with an `operator` token:
+
+```sh
+IAM_MOCK_FAULTS='{"get_realm": "unavailable"}' docker compose up -d --force-recreate --no-deps worker
+```
+
+Faults: `unavailable`, `timeout`, `internal_error`, `hang`, on `get_realm`, `list_trees`, or `client_exists`. The worker has no live reload; run `docker compose restart worker` after code changes.
 
 - OpenAPI UI: http://127.0.0.1:8000/docs
 - State-changing `POST`s require an `Idempotency-Key` header (8–128 chars of `[A-Za-z0-9_-]`).

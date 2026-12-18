@@ -13,14 +13,28 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.actor import REVIEWER_ROLES, Actor, Role
-from app.errors import NotFound, ReasonRequired, VersionConflict
+from app.errors import Forbidden, InvalidTransition, NotFound, ReasonRequired, VersionConflict
+from app.orchestration import jobs
+from app.orchestration.jobs import JobStage
 from app.persistence import audit
 from app.persistence.audit import canonical_json
-from app.persistence.models import AuditEventRow, RequestRevisionRow, WorkflowRow
-from app.workflows.schemas import AuditEventView, OnboardingRequest, WorkflowView
-from app.workflows.states import EVENTS, Event, State, authorize, next_state
+from app.persistence.models import AuditEventRow, RequestRevisionRow, StepResultRow, WorkflowRow
+from app.workflows.schemas import (
+    AuditEventView,
+    OnboardingRequest,
+    StepResultView,
+    WorkflowView,
+)
+from app.workflows.states import EVENTS, RETRY_EVENTS, Event, State, authorize, next_state
 
 VIEW_ALL_ROLES: frozenset[Role] = REVIEWER_ROLES | {Role.OPERATOR, Role.AUDITOR}
+
+# Events after which the worker must pick the workflow up. Worker-driven transitions
+# continue within the worker. Retries of later stages are added with those stages (Phase 4).
+_JOB_AFTER_EVENT: dict[Event, JobStage] = {
+    Event.REVISE: JobStage.VALIDATION,
+    Event.RETRY_VALIDATION: JobStage.VALIDATION,
+}
 
 
 def _request_sha256(payload: dict[str, Any]) -> str:
@@ -57,7 +71,24 @@ class WorkflowService:
             revision=1,
             details={"request_sha256": _request_sha256(payload)},
         )
+        await jobs.enqueue(
+            self._session, workflow_id=workflow.id, stage=JobStage.VALIDATION, expected_version=1
+        )
         return self._view(workflow, request)
+
+    async def retry(
+        self, actor: Actor, workflow_id: uuid.UUID, *, expected_version: int
+    ) -> WorkflowView:
+        """Resume the stage that failed (operator action from ERROR)."""
+        workflow = await self._load_visible(actor, workflow_id)
+        failed_stage = State(workflow.failed_stage) if workflow.failed_stage else None
+        event = RETRY_EVENTS.get(failed_stage) if failed_stage else None
+        if event is None:
+            raise InvalidTransition(
+                f"Workflow in state {workflow.state} has no failed stage to retry",
+                details={"state": workflow.state},
+            )
+        return await self.transition(actor, workflow_id, event, expected_version=expected_version)
 
     async def transition(
         self,
@@ -95,7 +126,7 @@ class WorkflowService:
         return self._view(workflow, request)
 
     async def record_denial(
-        self, actor: Actor, workflow_id: uuid.UUID, event: Event, message: str
+        self, actor: Actor, workflow_id: uuid.UUID, event: str, message: str
     ) -> None:
         """Audit a forbidden attempt on a workflow the actor can see (state is unchanged)."""
         workflow = await self._load_visible(actor, workflow_id, for_update=True)
@@ -109,6 +140,62 @@ class WorkflowService:
             revision=workflow.current_revision,
             details={"reason": message},
         )
+
+    async def record_step(
+        self,
+        actor: Actor,
+        workflow_id: uuid.UUID,
+        *,
+        revision: int,
+        step: str,
+        status: str,
+        output: dict[str, Any],
+        versions: dict[str, Any],
+        started_at: datetime,
+    ) -> uuid.UUID:
+        if not actor.is_system:
+            raise Forbidden("Only the system records step results")
+        row = StepResultRow(
+            id=uuid.uuid4(),
+            workflow_id=workflow_id,
+            revision=revision,
+            step=step,
+            status=status,
+            output=output,
+            versions=versions,
+            started_at=started_at,
+            finished_at=datetime.now(UTC),
+        )
+        self._session.add(row)
+        await self._session.flush()
+        return row.id
+
+    async def record_discarded_result(
+        self, actor: Actor, workflow_id: uuid.UUID, details: dict[str, Any]
+    ) -> None:
+        """Audit a step result dropped because the workflow moved on (e.g. was cancelled)."""
+        workflow = await self._load_visible(actor, workflow_id, for_update=True)
+        await audit.append_event(
+            self._session,
+            workflow_id=workflow.id,
+            actor=actor,
+            action="STALE_RESULT_DISCARDED",
+            from_state=workflow.state,
+            to_state=workflow.state,
+            revision=workflow.current_revision,
+            details=details,
+        )
+
+    async def step_results(self, actor: Actor, workflow_id: uuid.UUID) -> list[StepResultView]:
+        await self._load_visible(actor, workflow_id)
+        rows = (
+            await self._session.scalars(
+                select(StepResultRow)
+                .where(StepResultRow.workflow_id == workflow_id)
+                .order_by(StepResultRow.started_at, StepResultRow.id)
+            )
+        ).all()
+        return [StepResultView.model_validate(r, from_attributes=True) for r in rows]
 
     async def get(self, actor: Actor, workflow_id: uuid.UUID) -> WorkflowView:
         workflow = await self._load_visible(actor, workflow_id)
@@ -201,6 +288,13 @@ class WorkflowService:
             revision=workflow.current_revision,
             details=audit_details,
         )
+        if stage := _JOB_AFTER_EVENT.get(event):
+            await jobs.enqueue(
+                self._session,
+                workflow_id=workflow.id,
+                stage=stage,
+                expected_version=workflow.version,
+            )
         return workflow
 
     async def _load_visible(

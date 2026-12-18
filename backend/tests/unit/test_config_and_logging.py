@@ -21,11 +21,10 @@ def _settings(**overrides: Any) -> Settings:
     return Settings(**values)
 
 
-@pytest.mark.parametrize("env", ["staging", "production"])
 @pytest.mark.parametrize("field", ["auth_issuer", "auth_jwks_url"])
-def test_plain_http_issuer_refused_outside_local(env: str, field: str) -> None:
+def test_plain_http_issuer_refused_outside_local(field: str) -> None:
     with pytest.raises(ValidationError, match="must use https"):
-        _settings(app_env=env, **{field: "http://dev-issuer:8001"})
+        _settings(app_env="staging", allow_mock_iam=True, **{field: "http://dev-issuer:8001"})
 
 
 @pytest.mark.parametrize("env", ["local", "test"])
@@ -43,8 +42,18 @@ def test_unsafe_algorithms_refused(algorithms: list[str]) -> None:
         _settings(auth_algorithms=algorithms)
 
 
-def test_production_settings_accepted() -> None:
-    _settings(app_env="production", auth_algorithms=["RS256", "ES256"])
+def test_staging_settings_accepted() -> None:
+    _settings(app_env="staging", allow_mock_iam=True, auth_algorithms=["RS256", "ES256"])
+
+
+def test_mock_iam_never_allowed_in_production() -> None:
+    with pytest.raises(ValidationError, match="never allowed in production"):
+        _settings(app_env="production", allow_mock_iam=True)
+
+
+def test_mock_iam_in_staging_requires_explicit_opt_in() -> None:
+    with pytest.raises(ValidationError, match="ALLOW_MOCK_IAM"):
+        _settings(app_env="staging")
 
 
 def test_database_url_not_in_repr() -> None:
