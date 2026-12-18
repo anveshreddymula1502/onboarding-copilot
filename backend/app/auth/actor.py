@@ -12,6 +12,7 @@ class Role(StrEnum):
     REVIEWER_CUSTOMER_IDENTITY = "reviewer:customer-identity"
     OPERATOR = "operator"
     AUDITOR = "auditor"
+    ADMIN = "admin"  # business/platform oversight: read-only, sees AI operations
 
 
 REVIEWER_ROLES: frozenset[Role] = frozenset(

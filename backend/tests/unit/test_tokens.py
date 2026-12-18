@@ -213,7 +213,7 @@ async def test_jwks_outage_keeps_using_cached_keys() -> None:
     [
         (["requester", "auditor"], {Role.REQUESTER, Role.AUDITOR}),
         ("requester operator", {Role.REQUESTER, Role.OPERATOR}),
-        (["admin", "system", "requester"], {Role.REQUESTER}),
+        (["root", "system", "requester"], {Role.REQUESTER}),
         ([1, None, {"role": "auditor"}], set()),
         (None, set()),
         ({"requester": True}, set()),

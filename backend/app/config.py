@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     model_timeout_seconds: Annotated[float, Field(gt=0, le=300)] = 30.0
     model_max_retries: Annotated[int, Field(ge=0, le=5)] = 2
     corpus_dir: str = "corpus"
+    # Prices for the dashboard's cost estimate (USD per 1K tokens); 0 for the fake model.
+    model_cost_per_1k_input_usd: Annotated[float, Field(ge=0)] = 0.0
+    model_cost_per_1k_output_usd: Annotated[float, Field(ge=0)] = 0.0
     retrieval_top_k_per_topic: Annotated[int, Field(ge=1, le=10)] = 2
 
     worker_poll_seconds: Annotated[float, Field(gt=0, le=60)] = 1.0

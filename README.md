@@ -19,8 +19,20 @@ Open **http://localhost:5173**, click **Sign in**, and choose a test persona on 
 | carla | reviewer:customer-identity | Customer-facing apps |
 | olivia | operator | Retry a step that failed with `ERROR` |
 | audrey | auditor | Read-only view of everything |
+| adam | admin | **AI operations** dashboard: agent health, quality and hallucination proxies, retrieval, human oversight, queue and workers |
 
 Sign out and back in as another persona to switch roles. For example, if the token endpoint auth is `private_key_jwt`, the system abstains (there is no key-management guidance in the corpus), and rita can triage the request.
+
+### AI operations dashboard
+
+Admins, operators and auditors see **AI operations** in the sidebar (`GET /api/v1/admin/metrics?window=1h|24h|7d|30d|all`). Every number is computed from the pipeline's own records: step results, audit events, jobs and worker heartbeats.
+
+"Hallucination" is reported through measurable proxies, each defined on the page:
+- **Grounded-claim rate:** claims whose citations all refer to retrieved passages.
+- **Fabricated-citation rate** (VER-001), **unsupported-task rate** (VER-002) and **unsafe-suggestion rate** (VER-004).
+- **Hallucination proxy rate:** runs with VER-001 or VER-002.
+
+True factual accuracy needs the labelled evaluation set (Phase 6). Token counts are estimates (characters ÷ 4). Cost uses `MODEL_COST_PER_1K_INPUT_USD` / `MODEL_COST_PER_1K_OUTPUT_USD`, which default to 0 for the fake model. To watch the quality numbers move, run the worker with `MODEL_FAKE_FAULTS` (see above) and submit a few requests.
 
 ### Demo data
 

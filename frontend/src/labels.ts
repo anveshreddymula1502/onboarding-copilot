@@ -30,6 +30,7 @@ export const ROLE_LABEL: Record<string, string> = {
   "reviewer:customer-identity": "Customer Identity reviewer",
   operator: "Operator",
   auditor: "Auditor",
+  admin: "Platform admin",
 };
 
 export function initials(subject: string): string {

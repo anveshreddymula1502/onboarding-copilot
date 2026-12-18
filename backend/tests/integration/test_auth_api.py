@@ -101,7 +101,7 @@ async def test_roles_without_submit_permission_forbidden(
 
 
 async def test_unknown_role_names_grant_nothing(client: httpx.AsyncClient) -> None:
-    headers = _bearer(mint_token("eve", ["admin", "system", "superuser"]))
+    headers = _bearer(mint_token("eve", ["root", "system", "superuser"]))
     response = await client.post(
         WORKFLOWS, json=valid_request(), headers={**headers, "Idempotency-Key": new_key()}
     )

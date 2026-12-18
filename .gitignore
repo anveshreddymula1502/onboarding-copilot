@@ -22,6 +22,7 @@ build/
 # Node
 node_modules/
 frontend/dist/
+frontend/.vite/
 *.tsbuildinfo
 
 # Evaluation output (reports are committed deliberately, scratch runs are not)

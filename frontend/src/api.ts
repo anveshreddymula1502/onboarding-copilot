@@ -6,6 +6,8 @@ import type {
   ApprovalSummary,
   AuditEvent,
   Me,
+  MetricsReport,
+  MetricsWindow,
   OnboardingRequest,
   StepResult,
   Team,
@@ -55,6 +57,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export const api = {
   me: () => call<Me>("GET", "/me"),
+  metrics: (window: MetricsWindow) => call<MetricsReport>("GET", `/admin/metrics?window=${window}`),
   listWorkflows: () => call<Workflow[]>("GET", "/workflows?limit=100"),
   getWorkflow: (id: string) => call<Workflow>("GET", `/workflows/${id}`),
   steps: (id: string) => call<StepResult[]>("GET", `/workflows/${id}/steps`),

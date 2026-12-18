@@ -12,13 +12,17 @@ Run: ``python -m app.orchestration.worker``.
 """
 
 import asyncio
+import os
 import signal
+import socket
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 import structlog
+from sqlalchemy.dialects.postgresql import insert
 
 from app.auth.actor import Actor
 from app.config import get_settings
@@ -32,7 +36,8 @@ from app.orchestration.factory import build_analysis_service, build_verifier
 from app.orchestration.jobs import MAX_ATTEMPTS, JobStage, JobStatus
 from app.orchestration.verification import ANALYSIS_STEPS, VerificationStatus, Verifier
 from app.persistence.db import Database
-from app.persistence.models import JobRow
+from app.persistence.models import JobRow, WorkerHeartbeatRow
+from app.policy.config import DEFAULT_POLICY
 from app.workflows.schemas import WorkflowView
 from app.workflows.service import WorkflowService
 from app.workflows.states import Event, State
@@ -106,6 +111,8 @@ class Worker:
         *,
         lease_seconds: float,
         retry_backoff_seconds: float = 5.0,
+        info: dict[str, Any] | None = None,
+        heartbeat_seconds: float = 5.0,
     ) -> None:
         self._db = db
         self._validation = validation
@@ -113,6 +120,13 @@ class Worker:
         self._verifier = verifier
         self._lease_seconds = lease_seconds
         self._retry_backoff_seconds = retry_backoff_seconds
+        self.worker_id = f"{socket.gethostname()}-{os.getpid()}"
+        self._info = dict(info or {})
+        self._heartbeat_seconds = heartbeat_seconds
+        self._started_at = datetime.now(UTC)
+        self._last_heartbeat = 0.0
+        self._jobs_done = 0
+        self._jobs_failed = 0
 
     async def run_once(self) -> bool:
         """Claim and run one job. Returns False if no job was ready."""
@@ -129,9 +143,11 @@ class Worker:
             elif stage in STAGES:
                 await self._run_stage(job_id, JobStage(stage))
                 await self._finish(job_id, JobStatus.DONE)
+                self._jobs_done += 1
             else:
                 await self._finish(job_id, JobStatus.FAILED, error=f"no handler for {stage}")
         except Exception as exc:
+            self._jobs_failed += 1
             log.exception("job_failed", stage=stage, attempts=attempts)
             await self._finish(
                 job_id,
@@ -143,9 +159,27 @@ class Worker:
             structlog.contextvars.unbind_contextvars("job_id", "workflow_id")
         return True
 
+    async def heartbeat(self, status: str = "running") -> None:
+        """Record that this worker is alive, with its configuration and counters."""
+        now = datetime.now(UTC)
+        info = {**self._info, "jobs_done": self._jobs_done, "jobs_failed": self._jobs_failed}
+        values = {"last_seen_at": now, "status": status, "info": info}
+        async with self._db.session() as session, session.begin():
+            await session.execute(
+                insert(WorkerHeartbeatRow)
+                .values(worker_id=self.worker_id, started_at=self._started_at, **values)
+                .on_conflict_do_update(index_elements=["worker_id"], set_=values)
+            )
+        self._last_heartbeat = time.monotonic()
+
     async def run_forever(self, stop: asyncio.Event, poll_seconds: float) -> None:
-        log.info("worker_started")
+        log.info("worker_started", worker_id=self.worker_id)
         while not stop.is_set():
+            if time.monotonic() - self._last_heartbeat >= self._heartbeat_seconds:
+                try:
+                    await self.heartbeat()
+                except Exception:
+                    log.exception("heartbeat_failed")
             try:
                 worked = await self.run_once()
             except Exception:  # e.g. database briefly unavailable: back off, keep running
@@ -156,6 +190,10 @@ class Worker:
                     await asyncio.wait_for(stop.wait(), timeout=poll_seconds)
                 except TimeoutError:
                     pass
+        try:
+            await self.heartbeat("stopped")
+        except Exception:
+            log.exception("heartbeat_failed")
         log.info("worker_stopped")
 
     async def _run_stage(self, job_id: uuid.UUID, stage: JobStage) -> None:
@@ -313,12 +351,29 @@ async def main() -> None:
     configure_logging(settings.log_level)
     db = Database(settings.database_url.get_secret_value())
     validation = build_validation_service(settings)
+    analysis = build_analysis_service(settings)
     worker = Worker(
         db,
         validation,
-        build_analysis_service(settings),
+        analysis,
         build_verifier(validation),
         lease_seconds=settings.worker_lease_seconds,
+        info={
+            "pid": os.getpid(),
+            "agents": [
+                "validation",
+                "knowledge",
+                "planning",
+                "routing",
+                "verification",
+                "final_check",
+            ],
+            **analysis.describe(),
+            "iam_adapter": settings.iam_adapter,
+            "policy_version": DEFAULT_POLICY.version,
+            "model_faults": settings.model_fake_faults,
+            "iam_faults": settings.iam_mock_faults,
+        },
     )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
