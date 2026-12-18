@@ -19,9 +19,11 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import structlog
+from prometheus_client import start_http_server
 from sqlalchemy.dialects.postgresql import insert
 
 from app.auth.actor import Actor
@@ -29,6 +31,7 @@ from app.config import get_settings
 from app.errors import InvalidTransition, VersionConflict
 from app.iam.factory import build_validation_service
 from app.iam.validation_service import IAMValidationService, ValidationStatus
+from app.observability import metrics
 from app.observability.logging import configure_logging
 from app.orchestration import jobs
 from app.orchestration.analysis import AnalysisOutcome, AnalysisService
@@ -113,6 +116,7 @@ class Worker:
         retry_backoff_seconds: float = 5.0,
         info: dict[str, Any] | None = None,
         heartbeat_seconds: float = 5.0,
+        liveness_file: str | None = None,
     ) -> None:
         self._db = db
         self._validation = validation
@@ -127,6 +131,7 @@ class Worker:
         self._last_heartbeat = 0.0
         self._jobs_done = 0
         self._jobs_failed = 0
+        self._liveness_file = Path(liveness_file) if liveness_file else None
 
     async def run_once(self) -> bool:
         """Claim and run one job. Returns False if no job was ready."""
@@ -148,6 +153,7 @@ class Worker:
                 await self._finish(job_id, JobStatus.FAILED, error=f"no handler for {stage}")
         except Exception as exc:
             self._jobs_failed += 1
+            metrics.JOBS_FAILED.labels(stage).inc()
             log.exception("job_failed", stage=stage, attempts=attempts)
             await self._finish(
                 job_id,
@@ -175,6 +181,8 @@ class Worker:
     async def run_forever(self, stop: asyncio.Event, poll_seconds: float) -> None:
         log.info("worker_started", worker_id=self.worker_id)
         while not stop.is_set():
+            if self._liveness_file is not None:  # Kubernetes liveness probe checks its age
+                self._liveness_file.touch()
             if time.monotonic() - self._last_heartbeat >= self._heartbeat_seconds:
                 try:
                     await self.heartbeat()
@@ -215,8 +223,12 @@ class Worker:
                 # A crash after this commit must not strand the workflow in its working state.
                 await jobs.set_expected_version(session, job_id, view.version)
             prior_steps = await self._current_steps(service, view)
+        structlog.contextvars.bind_contextvars(ticket=view.ticket)
 
+        work_started = time.perf_counter()
         result = await self._work(stage, view, prior_steps)
+        metrics.STAGE_DURATION.labels(stage).observe(time.perf_counter() - work_started)
+        _record_metrics(stage, result)
 
         try:
             async with self._db.session() as session, session.begin():
@@ -346,18 +358,34 @@ class Worker:
             )
 
 
+def _record_metrics(stage: JobStage, result: StageResult) -> None:
+    metrics.STAGE_RUNS.labels(stage, result.event).inc()
+    for step in result.steps:
+        if step.step in ("knowledge", "planning", "routing"):
+            metrics.AI_STEPS.labels(step.step, step.status).inc()
+            usage = step.output.get("usage") or {}
+            metrics.AI_TOKENS.labels(step.step, "input").inc(usage.get("input_chars", 0) / 4)
+            metrics.AI_TOKENS.labels(step.step, "output").inc(usage.get("output_chars", 0) / 4)
+        if step.step == "verification":
+            for finding in step.output.get("findings", []):
+                metrics.VERIFICATION_FINDINGS.labels(finding["rule_id"]).inc()
+
+
 async def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
     db = Database(settings.database_url.get_secret_value())
     validation = build_validation_service(settings)
     analysis = build_analysis_service(settings)
+    if settings.worker_metrics_port:
+        start_http_server(settings.worker_metrics_port)  # Prometheus scrape endpoint
     worker = Worker(
         db,
         validation,
         analysis,
         build_verifier(validation),
         lease_seconds=settings.worker_lease_seconds,
+        liveness_file=settings.worker_liveness_file,
         info={
             "pid": os.getpid(),
             "agents": [

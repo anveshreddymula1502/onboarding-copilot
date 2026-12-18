@@ -1,0 +1,32 @@
+# Production shape. DELIBERATELY NOT RUNNABLE YET: APP_ENV=production makes the app refuse
+# the mock IAM adapter and the fake model (threat model T10). It will start once an
+# authorized PingAM adapter and an approved model provider are configured. Do not work
+# around this by changing APP_ENV.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: onboarding-prod
+resources:
+  - ../../base
+patches:
+  - target: {kind: ConfigMap, name: onboarding-config}
+    patch: |-
+      - {op: replace, path: /data/APP_ENV, value: production}
+      - {op: replace, path: /data/LOG_LEVEL, value: INFO}
+  - target: {kind: Deployment, name: onboarding-api}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 3}
+      - {op: replace, path: /spec/template/spec/containers/0/resources/limits/memory, value: 768Mi}
+  - target: {kind: HorizontalPodAutoscaler, name: onboarding-api}
+    patch: |-
+      - {op: replace, path: /spec/minReplicas, value: 3}
+      - {op: replace, path: /spec/maxReplicas, value: 10}
+  - target: {kind: PodDisruptionBudget, name: onboarding-api}
+    patch: |-
+      - {op: replace, path: /spec/minAvailable, value: 2}
+# Production deploys pin images by digest (set by the release pipeline). The names match the
+# base's already-renamed images.
+images:
+  - name: registry.example.com/onboarding/backend
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: registry.example.com/onboarding/frontend
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

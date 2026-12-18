@@ -1,0 +1,28 @@
+# Only /api and the UI are public. /metrics, /docs and /openapi.json are not routed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: onboarding
+  annotations:
+    nginx.ingress.kubernetes.io/limit-rpm: "600"  # global per-IP limit in front of the app's own
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [onboarding.example.com]
+      secretName: onboarding-tls
+  rules:
+    - host: onboarding.example.com
+      http:
+        paths:
+          - path: /api/
+            pathType: Prefix
+            backend:
+              service:
+                name: onboarding-api
+                port: {name: http}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: onboarding-frontend
+                port: {name: http}

@@ -1,0 +1,16 @@
+# Staging: production shape (replicas, probes, limits, policies) with the mock IAM adapter
+# and fake model explicitly allowed until authorized sandbox integrations exist.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: onboarding-staging
+resources:
+  - ../../base
+patches:
+  - target: {kind: ConfigMap, name: onboarding-config}
+    patch: |-
+      - {op: replace, path: /data/APP_ENV, value: staging}
+      - {op: replace, path: /data/ALLOW_MOCK_IAM, value: "true"}
+  - target: {kind: Ingress, name: onboarding}
+    patch: |-
+      - {op: replace, path: /spec/tls/0/hosts/0, value: onboarding.staging.example.com}
+      - {op: replace, path: /spec/rules/0/host, value: onboarding.staging.example.com}

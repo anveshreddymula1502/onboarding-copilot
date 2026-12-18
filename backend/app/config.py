@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     model_cost_per_1k_output_usd: Annotated[float, Field(ge=0)] = 0.0
     retrieval_top_k_per_topic: Annotated[int, Field(ge=1, le=10)] = 2
 
+    # Abuse protection (per API process; enforce globally at the gateway in production).
+    rate_limit_mutations_per_minute: Annotated[int, Field(ge=0)] = 60  # 0 disables
+    max_open_requests_per_requester: Annotated[int, Field(ge=0)] = 50  # 0 disables
+    metrics_enabled: bool = True  # /metrics: keep it off the public ingress
+    worker_metrics_port: Annotated[int, Field(ge=0, le=65535)] = 9100  # 0 disables
+    worker_liveness_file: str = "/tmp/worker-alive"  # noqa: S108 - touched every loop
+
     worker_poll_seconds: Annotated[float, Field(gt=0, le=60)] = 1.0
     worker_lease_seconds: Annotated[int, Field(ge=10, le=3600)] = 120
 

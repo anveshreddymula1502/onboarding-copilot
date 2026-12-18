@@ -13,7 +13,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.actor import REVIEWER_ROLES, Actor, Role
-from app.errors import Forbidden, InvalidTransition, NotFound, ReasonRequired, VersionConflict
+from app.errors import (
+    Forbidden,
+    InvalidTransition,
+    NotFound,
+    ReasonRequired,
+    TooManyOpenRequests,
+    VersionConflict,
+)
+from app.observability import metrics
 from app.orchestration import jobs
 from app.orchestration.jobs import JobStage
 from app.persistence import audit
@@ -49,11 +57,25 @@ def _request_sha256(payload: dict[str, Any]) -> str:
 
 
 class WorkflowService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, max_open_per_requester: int = 0) -> None:
         self._session = session
+        self._max_open = max_open_per_requester
 
     async def submit(self, actor: Actor, request: OnboardingRequest) -> WorkflowView:
         authorize(actor, Event.SUBMIT, requester_sub=actor.subject)
+        if self._max_open:
+            open_count = await self._session.scalar(
+                select(func.count()).where(
+                    WorkflowRow.requester_sub == actor.subject,
+                    WorkflowRow.state.not_in([State.APPROVED, State.CANCELLED]),
+                )
+            )
+            if (open_count or 0) >= self._max_open:
+                metrics.RATE_LIMITED.labels("open_requests").inc()
+                raise TooManyOpenRequests(
+                    f"You have {open_count} open requests (limit {self._max_open}). "
+                    "Cancel or complete some before submitting more."
+                )
         now = datetime.now(UTC)
         ticket_number = await self._session.scalar(select(func.nextval("workflow_ticket_seq")))
         workflow = WorkflowRow(
@@ -80,6 +102,7 @@ class WorkflowService:
             revision=1,
             details={"request_sha256": _request_sha256(payload)},
         )
+        metrics.TRANSITIONS.labels(Event.SUBMIT, State.SUBMITTED).inc()
         await jobs.enqueue(
             self._session, workflow_id=workflow.id, stage=JobStage.VALIDATION, expected_version=1
         )
@@ -297,6 +320,7 @@ class WorkflowService:
             revision=workflow.current_revision,
             details=audit_details,
         )
+        metrics.TRANSITIONS.labels(event, target).inc()
         if stage := _JOB_AFTER_EVENT.get(event):
             await jobs.enqueue(
                 self._session,

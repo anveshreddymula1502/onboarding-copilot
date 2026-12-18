@@ -1,0 +1,104 @@
+# Prometheus alerting rules for the onboarding platform. Validate with:
+#   docker run --rm -v "$PWD/deploy/observability:/o:ro" --entrypoint promtool prom/prometheus:v2.55.1 check rules /o/alerts.yaml
+# Every alert names its runbook (docs/runbooks/).
+groups:
+  - name: onboarding-availability
+    rules:
+      - alert: OnboardingApiDown
+        expr: up{job="onboarding-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: The onboarding API is not answering scrapes.
+          runbook: docs/runbooks/incident-response.md
+      - alert: OnboardingApiErrorRate
+        expr: |
+          sum(rate(onboarding_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(onboarding_http_requests_total[5m])), 1e-9) > 0.05
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: More than 5% of API requests fail with 5xx.
+          runbook: docs/runbooks/incident-response.md
+      - alert: OnboardingApiSlow
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(onboarding_http_request_duration_seconds_bucket{route!="/metrics"}[5m]))) > 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: API p95 latency above 1 s.
+          runbook: docs/runbooks/incident-response.md
+
+  - name: onboarding-pipeline
+    rules:
+      - alert: OnboardingNoWorkerOnline
+        expr: onboarding_workers_online == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: No pipeline worker has reported a heartbeat; requests are not being processed.
+          runbook: docs/runbooks/incident-response.md
+      - alert: OnboardingQueueBacklog
+        expr: onboarding_queue_oldest_pending_seconds > 300
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: The oldest pending pipeline job has waited more than 5 minutes.
+          runbook: docs/runbooks/incident-response.md
+      - alert: OnboardingJobsFailing
+        expr: sum(increase(onboarding_jobs_failed_total[15m])) > 5
+        labels: {severity: warning}
+        annotations:
+          summary: Pipeline jobs are raising errors and being retried.
+          runbook: docs/runbooks/incident-response.md
+      - alert: OnboardingWorkflowsInError
+        expr: onboarding_workflows{state="ERROR"} > 0
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: Requests are stuck in ERROR waiting for an operator retry.
+          runbook: docs/runbooks/incident-response.md
+
+  - name: onboarding-ai-quality
+    rules:
+      - alert: OnboardingModelUnavailable
+        expr: |
+          sum(rate(onboarding_ai_steps_total{status=~"unavailable|timed_out"}[15m]))
+            / clamp_min(sum(rate(onboarding_ai_steps_total[15m])), 1e-9) > 0.2
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: More than 20% of AI agent calls fail (provider outage or timeouts).
+          runbook: docs/runbooks/model-provider-outage.md
+      - alert: OnboardingModelInvalidOutput
+        expr: |
+          sum(rate(onboarding_ai_steps_total{status="invalid_output"}[30m]))
+            / clamp_min(sum(rate(onboarding_ai_steps_total[30m])), 1e-9) > 0.1
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: More than 10% of AI responses fail schema validation (model or prompt regression).
+          runbook: docs/runbooks/model-provider-outage.md
+      - alert: OnboardingHallucinationProxy
+        expr: sum(increase(onboarding_verification_findings_total{rule=~"VER-001|VER-002"}[1h])) > 3
+        labels: {severity: warning}
+        annotations:
+          summary: Verification caught several fabricated citations or unsupported tasks in the last hour.
+          runbook: docs/runbooks/model-provider-outage.md
+
+  - name: onboarding-security
+    rules:
+      - alert: OnboardingInvalidTokenSpike
+        expr: sum(rate(onboarding_auth_failures_total{code="invalid_token"}[5m])) > 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: Sustained invalid tokens (misconfigured client, key rotation issue, or probing).
+          runbook: docs/runbooks/incident-response.md
+      - alert: OnboardingAuthProviderUnavailable
+        expr: sum(increase(onboarding_auth_failures_total{code="auth_unavailable"}[5m])) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: Token signing keys could not be fetched; logins are failing closed.
+          runbook: docs/runbooks/incident-response.md

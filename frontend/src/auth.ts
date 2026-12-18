@@ -9,9 +9,11 @@
 // Locally the issuer is the dev issuer (no passwords). The same code works against a real
 // OIDC provider such as PingAM by changing ISSUER_URL and CLIENT_ID.
 
-const ISSUER_URL = import.meta.env.VITE_ISSUER_URL ?? "http://127.0.0.1:8001";
-const TOKEN_URL = "/issuer/oauth/token"; // proxied by Vite to the issuer (same origin)
-const CLIENT_ID = "onboarding-ui";
+const ISSUER_URL = import.meta.env.VITE_ISSUER_URL || "http://127.0.0.1:8001";
+// Locally the token endpoint is proxied by Vite (same origin); in production it is the
+// identity provider's token endpoint, set at build time.
+const TOKEN_URL = import.meta.env.VITE_TOKEN_URL || "/issuer/oauth/token";
+const CLIENT_ID = import.meta.env.VITE_CLIENT_ID || "onboarding-ui";
 const TOKEN_KEY = "access_token";
 const PKCE_KEY = "pkce";
 

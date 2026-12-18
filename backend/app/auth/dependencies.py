@@ -20,4 +20,5 @@ async def get_actor(
     verifier: TokenVerifier = request.app.state.token_verifier
     actor = await verifier.verify(credentials.credentials)
     structlog.contextvars.bind_contextvars(actor_sub=actor.subject)
+    request.state.actor_sub = actor.subject  # read by the request-log middleware
     return actor

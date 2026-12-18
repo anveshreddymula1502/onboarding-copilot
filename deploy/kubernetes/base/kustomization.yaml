@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: onboarding
+    includeSelectors: false
+resources:
+  - serviceaccount.yaml
+  - configmap.yaml
+  - api.yaml
+  - worker.yaml
+  - frontend.yaml
+  - ingress.yaml
+  - migrate-job.yaml
+  - autoscaling.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: onboarding-db-grants
+    files:
+      - grants.sql
+images:
+  - name: onboarding-backend
+    newName: registry.example.com/onboarding/backend
+    newTag: set-by-pipeline
+  - name: onboarding-frontend
+    newName: registry.example.com/onboarding/frontend
+    newTag: set-by-pipeline
