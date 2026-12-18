@@ -102,6 +102,13 @@ docker compose run --rm --no-deps backend python -m pytest -q
 docker compose run --rm --no-deps backend sh -c "python -m ruff check . && python -m ruff format --check . && python -m mypy app dev_issuer"
 ```
 
+Golden-set evaluation (Phase 6). Details are in [`evals/README.md`](evals/README.md):
+
+```sh
+MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps backend python /evals/evaluator/run_eval.py --split dev
+MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps backend python -m pytest /evals/tests -q
+```
+
 Integration tests reset and migrate the `onboarding_test` database. They never touch `onboarding`.
 
 After changing dependencies in `backend/pyproject.toml`, run `uv lock` on the host and `docker compose build backend`.

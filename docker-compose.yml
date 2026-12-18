@@ -45,6 +45,7 @@ services:
       WATCHFILES_FORCE_POLLING: "true"
     volumes:
       - ./backend:/app
+      - ./evals:/evals
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
