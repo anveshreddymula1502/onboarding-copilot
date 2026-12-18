@@ -249,3 +249,20 @@ async def test_readiness_reports_unavailable_database(settings: Settings) -> Non
 async def test_openapi_document(client: httpx.AsyncClient) -> None:
     spec = (await client.get("/openapi.json")).json()
     assert {"/api/v1/workflows", "/api/v1/workflows/{workflow_id}/cancel"} <= set(spec["paths"])
+
+
+async def test_ticket_numbers_are_unique_increasing_and_listed(client: httpx.AsyncClient) -> None:
+    _, headers = _requester()
+    first = (await _submit(client, headers)).json()
+    second = (await _submit(client, headers)).json()
+
+    def number(ticket: str) -> int:
+        assert ticket.startswith("ONB-")
+        return int(ticket.removeprefix("ONB-"))
+
+    assert number(first["ticket"]) >= 1001
+    assert number(second["ticket"]) > number(first["ticket"])
+    listed = {w["id"]: w["ticket"] for w in (await client.get(WORKFLOWS, headers=headers)).json()}
+    assert listed == {first["id"]: first["ticket"], second["id"]: second["ticket"]}
+    fetched = (await client.get(f"{WORKFLOWS}/{first['id']}", headers=headers)).json()
+    assert fetched["ticket"] == first["ticket"]

@@ -68,12 +68,20 @@ STAGES: dict[JobStage, _StageSpec] = {
     JobStage.VALIDATION: _StageSpec(State.VALIDATING, (State.SUBMITTED, Event.START_VALIDATION)),
     JobStage.ANALYSIS: _StageSpec(State.ANALYZING),
     JobStage.VERIFICATION: _StageSpec(State.VERIFYING),
+    JobStage.FINAL_CHECK: _StageSpec(State.FINAL_CHECK),
 }
 _WORKING_STATES = {spec.working_state for spec in STAGES.values()}
 
 _VALIDATION_EVENTS = {
     ValidationStatus.PASSED: Event.VALIDATION_PASSED,
     ValidationStatus.BLOCKED: Event.VALIDATION_BLOCKED,
+    ValidationStatus.INCOMPLETE: Event.DEPENDENCY_FAILED,
+}
+# FINAL_CHECK re-runs validation after the last approval, so stale results cannot slip
+# through (e.g. the client_id was registered by someone else meanwhile).
+_FINAL_CHECK_EVENTS = {
+    ValidationStatus.PASSED: Event.FINAL_CHECK_PASSED,
+    ValidationStatus.BLOCKED: Event.FINAL_CHECK_BLOCKED,
     ValidationStatus.INCOMPLETE: Event.DEPENDENCY_FAILED,
 }
 _ANALYSIS_EVENTS = {
@@ -212,14 +220,15 @@ class Worker:
         self, stage: JobStage, view: WorkflowView, prior_steps: dict[str, dict[str, Any]]
     ) -> StageResult:
         started = datetime.now(UTC)
-        if stage is JobStage.VALIDATION:
+        if stage in (JobStage.VALIDATION, JobStage.FINAL_CHECK):
             validation = await self._validation.validate(view.request)
             output = validation.model_dump(mode="json")
             output["blocking_rule_ids"] = validation.blocking_rule_ids
             versions = {"policy": validation.policy_version, "iam_adapter": validation.iam_adapter}
+            events = _VALIDATION_EVENTS if stage is JobStage.VALIDATION else _FINAL_CHECK_EVENTS
             return StageResult(
-                _VALIDATION_EVENTS[validation.status],
-                [StepRecord("validation", validation.status, output, versions, started)],
+                events[validation.status],
+                [StepRecord(stage, validation.status, output, versions, started)],
                 {
                     "status": validation.status,
                     "blocking_rules": validation.blocking_rule_ids,

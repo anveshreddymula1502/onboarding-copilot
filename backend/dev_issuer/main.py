@@ -23,6 +23,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.auth.actor import Role
+from dev_issuer.browser_login import build_login_router
 
 ALGORITHM = "RS256"
 DEV_SUBJECT_PREFIX = "dev:"
@@ -36,6 +37,12 @@ class IssuerSettings(BaseSettings):
     issuer: str = "http://dev-issuer:8001"
     audience: str = "onboarding-api"
     max_ttl_seconds: int = 3600
+    # Browser login (authorization code + PKCE) for the local UI.
+    ui_client_id: str = "onboarding-ui"
+    ui_redirect_uris: list[str] = [
+        "http://localhost:5173/callback",
+        "http://127.0.0.1:5173/callback",
+    ]
 
     @model_validator(mode="after")
     def _local_only(self) -> "IssuerSettings":
@@ -107,7 +114,9 @@ def create_app(settings: IssuerSettings | None = None) -> FastAPI:
         return {
             "issuer": settings.issuer,
             "jwks_uri": f"{settings.issuer}/.well-known/jwks.json",
-            "token_endpoint": f"{settings.issuer}/token",
+            "authorization_endpoint": f"{settings.issuer}/authorize",
+            "token_endpoint": f"{settings.issuer}/oauth/token",
+            "code_challenge_methods_supported": ["S256"],
             "id_token_signing_alg_values_supported": [ALGORITHM],
         }
 
@@ -115,24 +124,36 @@ def create_app(settings: IssuerSettings | None = None) -> FastAPI:
     async def jwks() -> dict[str, Any]:
         return ring.jwks()
 
-    @app.post("/token")
-    async def token(body: TokenRequest) -> TokenResponse:
-        ttl = min(body.ttl_seconds, settings.max_ttl_seconds)
+    def mint(subject: str, roles: list[Role], ttl_seconds: int) -> TokenResponse:
+        ttl = min(ttl_seconds, settings.max_ttl_seconds)
         now = int(time.time())
         claims = {
             "iss": settings.issuer,
             "aud": settings.audience,
-            "sub": f"{DEV_SUBJECT_PREFIX}{body.subject}",
+            "sub": f"{DEV_SUBJECT_PREFIX}{subject}",
             "iat": now,
             "nbf": now,
             "exp": now + ttl,
             "jti": uuid.uuid4().hex,
-            "roles": [r.value for r in body.roles],
+            "roles": [r.value for r in roles],
         }
         encoded = jwt.encode(
             claims, ring.current.private_key, algorithm=ALGORITHM, headers={"kid": ring.current.kid}
         )
         return TokenResponse(access_token=encoded, expires_in=ttl)
+
+    @app.post("/token")
+    async def token(body: TokenRequest) -> TokenResponse:
+        """Script/test convenience: a token for any subject and roles, no login."""
+        return mint(body.subject, body.roles, body.ttl_seconds)
+
+    app.include_router(
+        build_login_router(
+            client_id=settings.ui_client_id,
+            redirect_uris=frozenset(settings.ui_redirect_uris),
+            mint=lambda subject, roles: mint(subject, roles, 3600).model_dump(),
+        )
+    )
 
     @app.post("/rotate")
     async def rotate() -> dict[str, str]:

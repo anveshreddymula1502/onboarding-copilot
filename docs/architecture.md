@@ -133,7 +133,7 @@ Roles come from a verified OIDC access-token claim (`AUTH_ROLES_CLAIM`, default 
 | Revise / cancel | own only | own only | own only | own only | no | no |
 | Accept/reject from `NEEDS_REVIEW` | no | yes (not own) | no | no | no | no |
 | Approve/reject in `PENDING_APPROVAL` | no | team's requirement (not own) | team's requirement (not own) | team's requirement (not own) | no | no |
-| Add AI-suggested team as required | no | yes (audited) | no | no | no | no |
+| Add AI-suggested team as required (not implemented yet) | no | yes (audited) | no | no | no | no |
 | Retry from `ERROR` | no | no | no | no | yes | no |
 | Read audit log | own workflows | all | all | all | all | all |
 

@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 import structlog
 from fastapi import FastAPI
 
-from app.api import health, workflows
+from app.api import health, me, workflows
 from app.auth.tokens import HttpJwksSource, JwksSource, KeySet, TokenVerifier
 from app.config import Settings, get_settings
 from app.errors import install_error_handlers
@@ -60,4 +60,5 @@ def create_app(
     app.middleware("http")(correlation_middleware)
     app.include_router(health.router)
     app.include_router(workflows.router, prefix="/api/v1")
+    app.include_router(me.router, prefix="/api/v1")
     return app

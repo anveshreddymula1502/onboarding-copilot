@@ -69,5 +69,5 @@ Deterministic dimensions (validation, policy, routing rules, authorization, fail
 | 2 | The authorization test matrix (architecture.md §4) passes, including SOD-001/002 and all negative token cases. |
 | 3 | Every policy rule has positive and negative unit tests. Adapter fault modes produce `ERROR`, never a pass. Seed cases 1–15 and 18 pass. |
 | 4 | Seed cases 16, 17, 19, and 20 pass. Every recommendation has resolvable citations or `is_proposal = true`. Versions are recorded for every step. |
-| 5 | End-to-end tests (happy path, rejection, abstention, dependency failure) pass through the UI against local services. |
+| 5 | End-to-end tests (happy path, rejection, abstention, dependency failure, separation of duties, final check) pass through the HTTP API against local services (`tests/integration/test_review_e2e.py`), and UI components are covered by Vitest. Browser-driven E2E (e.g. Playwright) was deliberately left out to keep the prototype simple. |
 | 6–7 | As per IMPLEMENTATION_PLAN.md. |

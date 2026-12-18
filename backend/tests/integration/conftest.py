@@ -43,13 +43,18 @@ async def _reset_schema(url: str) -> None:
     await engine.dispose()
 
 
+def alembic_config(url: str) -> Config:
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    cfg.attributes["configure_logging"] = False
+    return cfg
+
+
 @pytest.fixture(scope="session")
 def database_url() -> str:
     """Fresh schema; migrations applied, rolled back, and re-applied to prove both directions."""
     asyncio.run(_reset_schema(TEST_DATABASE_URL))
-    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
-    cfg.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
-    cfg.attributes["configure_logging"] = False
+    cfg = alembic_config(TEST_DATABASE_URL)
     command.upgrade(cfg, "head")
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")

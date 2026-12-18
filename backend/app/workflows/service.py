@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.actor import REVIEWER_ROLES, Actor, Role
@@ -24,6 +24,7 @@ from app.workflows.schemas import (
     OnboardingRequest,
     StepResultView,
     WorkflowView,
+    format_ticket,
 )
 from app.workflows.states import EVENTS, RETRY_EVENTS, Event, State, authorize, next_state
 
@@ -38,6 +39,8 @@ _JOB_AFTER_EVENT: dict[Event, JobStage] = {
     Event.RETRY_ANALYSIS: JobStage.ANALYSIS,
     Event.ANALYSIS_SUCCEEDED: JobStage.VERIFICATION,
     Event.RETRY_VERIFICATION: JobStage.VERIFICATION,
+    Event.APPROVE_FINAL: JobStage.FINAL_CHECK,
+    Event.RETRY_FINAL_CHECK: JobStage.FINAL_CHECK,
 }
 
 
@@ -52,8 +55,10 @@ class WorkflowService:
     async def submit(self, actor: Actor, request: OnboardingRequest) -> WorkflowView:
         authorize(actor, Event.SUBMIT, requester_sub=actor.subject)
         now = datetime.now(UTC)
+        ticket_number = await self._session.scalar(select(func.nextval("workflow_ticket_seq")))
         workflow = WorkflowRow(
             id=uuid.uuid4(),
+            ticket_number=ticket_number,
             state=State.SUBMITTED,
             version=1,
             requester_sub=actor.subject,
@@ -349,6 +354,7 @@ class WorkflowService:
     def _view(workflow: WorkflowRow, request: OnboardingRequest) -> WorkflowView:
         return WorkflowView(
             id=workflow.id,
+            ticket=format_ticket(workflow.ticket_number),
             state=State(workflow.state),
             version=workflow.version,
             requester_sub=workflow.requester_sub,
