@@ -14,7 +14,7 @@ Phase 0 outputs for the IAM onboarding prototype. Roadmap: [../IMPLEMENTATION_PL
 
 Each item lists the current default in this document set. Phase 1 can start with these defaults. The items marked ⚑ should be confirmed before the phase that relies on them.
 
-1. **No PingAM or Azure OpenAI access.** The mock IAM adapter and a fake model provider are the defaults throughout. ⚑ Phase 4 if a real model is wanted.
+1. **No PingAM or Azure OpenAI access** (confirmed for Phase 4). The mock IAM adapter and the deterministic fake model provider are used throughout, and both are refused in production. An Azure OpenAI provider can be added behind `ModelProvider` (`app/orchestration/llm.py`) once an approved endpoint exists; the fake's outputs show the pipeline mechanics but say nothing about real model quality.
 2. **Role claim and names.** Roles are read from one token claim, configurable through `AUTH_ROLES_CLAIM` (default `roles`). It may be a list or a space-separated string. Values are `requester`, `reviewer:iam-engineering`, `reviewer:iam-security`, `reviewer:customer-identity`, `operator`, `auditor`; unknown values are ignored. ⚑ Confirm with PingAM. PingAM must also issue **JWT access tokens** (not opaque tokens): token introspection is not implemented.
 3. **Local dev identity** (implemented in Phase 2). `dev-issuer` is a separate local-only service that issues signed JWTs; see README. The Phase 1 header identity was removed, so the API has one authentication path. Browser login (authorization code with PKCE) against the dev issuer comes with the UI in Phase 5.
 4. **Approver model.** One approval per required team. Any single rejection is final for the revision. AI-suggested teams are advisory, and only `iam-engineering` can make them required.

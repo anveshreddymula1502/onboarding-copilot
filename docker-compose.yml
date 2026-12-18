@@ -10,6 +10,8 @@ x-backend-env: &backend-env
   AUTH_JWKS_URL: http://dev-issuer:8001/.well-known/jwks.json
   # Mock IAM fault injection, e.g. '{"get_realm": "unavailable"}' (see app/iam/mock.py).
   IAM_MOCK_FAULTS: ${IAM_MOCK_FAULTS:-{}}
+  # Fake model fault injection, e.g. '{"planning": "invalid_json"}' (see app/orchestration/fake_llm.py).
+  MODEL_FAKE_FAULTS: ${MODEL_FAKE_FAULTS:-{}}
 
 x-backend-build: &backend-build
   context: .

@@ -110,10 +110,14 @@ passed: bool        # true only if no blocking finding AND every required check 
 **Knowledge (AI and retrieval)**
 
 ```text
-abstained: bool
-abstain_reason: insufficient_evidence | conflicting_evidence | null
-evidence[]: {doc_id, doc_version, chunk_id, passage, score}
-summary: string     # every sentence must cite at least one evidence chunk_id
+topics[]            required topics, derived from structured fields only
+evidence[]          from retrieval, never from the model:
+                    {chunk_id, doc_id, doc_version, title, section, passage, topic, score}
+missing_topics[]    set when a required topic has no evidence (abstains without a model call)
+model_output:
+  abstained: bool
+  abstain_reason: insufficient_evidence | conflicting_evidence | null
+  claims[]: {text, citations[] (at least 1)}   # every claim must cite retrieved chunks
 ```
 
 **Planning (AI)**

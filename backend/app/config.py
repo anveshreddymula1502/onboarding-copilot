@@ -36,16 +36,26 @@ class Settings(BaseSettings):
     iam_timeout_seconds: Annotated[float, Field(gt=0, le=60)] = 5.0
     iam_max_retries: Annotated[int, Field(ge=0, le=5)] = 2
 
+    model_provider: Literal["fake"] = "fake"  # Azure OpenAI only with approval (decision 1)
+    model_fake_faults: dict[str, str] = {}  # e.g. {"planning": "invalid_json"}; JSON in env
+    model_timeout_seconds: Annotated[float, Field(gt=0, le=300)] = 30.0
+    model_max_retries: Annotated[int, Field(ge=0, le=5)] = 2
+    corpus_dir: str = "corpus"
+    retrieval_top_k_per_topic: Annotated[int, Field(ge=1, le=10)] = 2
+
     worker_poll_seconds: Annotated[float, Field(gt=0, le=60)] = 1.0
     worker_lease_seconds: Annotated[int, Field(ge=10, le=3600)] = 120
 
     @model_validator(mode="after")
-    def _validate_iam(self) -> "Settings":
-        if self.iam_adapter == "mock":
-            if self.app_env == "production":
+    def _validate_test_doubles(self) -> "Settings":
+        # Only mock/fake implementations exist so far; real ones need authorization (T10).
+        if self.app_env == "production":
+            if self.iam_adapter == "mock":
                 raise ValueError("The mock IAM adapter is never allowed in production")
-            if self.app_env == "staging" and not self.allow_mock_iam:
-                raise ValueError("Set ALLOW_MOCK_IAM=true to use the mock IAM adapter in staging")
+            if self.model_provider == "fake":
+                raise ValueError("The fake model provider is never allowed in production")
+        if self.app_env == "staging" and self.iam_adapter == "mock" and not self.allow_mock_iam:
+            raise ValueError("Set ALLOW_MOCK_IAM=true to use the mock IAM adapter in staging")
         return self
 
     @model_validator(mode="after")

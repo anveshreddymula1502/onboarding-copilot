@@ -55,6 +55,18 @@ Any failure sends the workflow to `NEEDS_REVIEW` with findings attached.
 
 Step execution limits (initial values, adjustable in config): a 30 s timeout per model call, 5 s per adapter call, and at most 2 retries with backoff, only for `timeout` and `unavailable` errors. `invalid_output` is never retried automatically: retrying until the model produces valid-looking output hides failures.
 
+**As implemented (Phase 4).** Each stage is a job: `validation`, then `analysis` (knowledge, planning, routing), then `verification`. The transition that enters a stage enqueues its job in the same transaction. Verification findings use these rule IDs:
+
+| ID | Check |
+|---|---|
+| VER-001 | Every citation (claims, tasks, proposed settings, team suggestions) refers to a chunk retrieved for this request. |
+| VER-002 | A task without citations is marked `is_proposal`. |
+| VER-003 | Proposed settings name real request fields and produce a schema-valid request. |
+| VER-004 | The request with proposed settings applied passes the full policy and IAM validation. |
+| VER-005 | All three analysis steps are present and succeeded. |
+
+Retrieval: a local BM25 index over `backend/corpus/`. Search is scoped to each required topic, and documents whose `access` is not `all-authenticated` are never indexed. The model provider is the deterministic `FakeModelProvider`, whose fault modes (`MODEL_FAKE_FAULTS`) simulate invalid output, abstention, fabricated citations, unsafe proposals, a model that obeys injected instructions, and outages. Each step records provider, model, prompt version and hash, retrieval index version, and corpus document versions.
+
 ## 3. Workflow states
 
 ```mermaid
